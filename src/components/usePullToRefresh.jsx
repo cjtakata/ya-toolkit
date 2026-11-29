@@ -29,11 +29,15 @@ export default function usePullToRefresh(onRefresh) {
     function start(e) {
       if (s.busy || el.scrollTop > 0 || e.touches.length !== 1) { s.startY = null; return }
       s.startY = e.touches[0].clientY
+      s.startX = e.touches[0].clientX
     }
     function move(e) {
       if (s.startY == null) return
       const dy = e.touches[0].clientY - s.startY
       if (dy <= 0 || el.scrollTop > 0) { if (s.pull) { s.pull = 0; setPull(0) } return }
+      // A sideways drag is a swipe between tabs (useSwipeTabs), not a pull.
+      const dx = Math.abs(e.touches[0].clientX - s.startX)
+      if (!s.pull && dx >= dy) { if (dx >= 10) s.startY = null; return }
       e.preventDefault()                         // we're pulling, not scrolling
       s.pull = Math.min(MAX, dy * 0.5)
       setPull(s.pull)

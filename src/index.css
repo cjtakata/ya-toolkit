@@ -196,6 +196,16 @@ svg.lucide { vertical-align: middle; }
   overflow: hidden;
 }
 .tab-view.tab-hidden { display: none; }
+/* Vertical scrolling stays native; sideways drags are swipes between tabs
+   (useSwipeTabs.js). The tab you land on slides in from that side. */
+.tab-view { touch-action: pan-y pinch-zoom; }
+.tab-view.tab-enter-next { animation: tab-in-next .22s cubic-bezier(.2,.7,.3,1); }
+.tab-view.tab-enter-prev { animation: tab-in-prev .22s cubic-bezier(.2,.7,.3,1); }
+@keyframes tab-in-next { from { transform: translateX(36px); opacity: .5; } to { transform: none; opacity: 1; } }
+@keyframes tab-in-prev { from { transform: translateX(-36px); opacity: .5; } to { transform: none; opacity: 1; } }
+@media (prefers-reduced-motion: reduce) {
+  .tab-view.tab-enter-next, .tab-view.tab-enter-prev { animation: none; }
+}
 
 
 /* ── Top bar: YA mark · Home / People · avatar ──────────── */
