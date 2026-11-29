@@ -8,6 +8,7 @@ import { pcoFetch } from './pco.js'
 import { isLeaderPerson } from './auth.js'
 import { textingOn, clearstreamReady, inQuietHours, loadLeaders, recipients, mentionText, sendText } from './texting.js'
 import { pushReady, pushTo, badgeContext, storeReady, addUnreadMention, startLog, logLine, saveLog } from './push.js'
+import { withAdmins } from './routing.js'
 import { MINISTRY } from '../../ministry.config.js'
 
 export const CREWS = Object.fromEntries(MINISTRY.crews.map(c => [c.key, c.label]))
@@ -49,7 +50,8 @@ export async function checkMentions(text, raw, authorId) {
 //     also holds quiet-hours texts until morning.
 // Push notifications (leaders who turned them on), alongside the texts:
 //   sent now unless it's quiet hours without "Send now" (then the 8am text
-//   is the reminder).
+//   is the reminder). Admins get a push for every mention too (never their
+//   own, one per person); texts and unread mentions stay with who was tagged.
 // payload: { noteId, personId, authorId, authorName, leaderIds, crews, urgent, quote }
 export async function notifyMentions(payload) {
   const textsOff = !textingOn()
@@ -81,7 +83,11 @@ export async function notifyMentions(payload) {
     }
   }
   const reached = log ? pushRecipients(leaders, payload).map(id => leaders.find(l => l.id === id)) : []
-  if (log && !wantPush && pushReady()) for (const l of reached) logLine(log, l, { channel: 'push', result: 'held' })
+  const copies = log ? adminCopies(leaders, payload) : []
+  if (log && !wantPush && pushReady()) {
+    for (const l of reached) logLine(log, l, { channel: 'push', result: 'held' })
+    for (const l of copies) logLine(log, l, { channel: 'push', result: 'held', detail: 'admin copy' })
+  }
 
   const texting = textsOff
     ? Promise.resolve().then(() => {
@@ -133,6 +139,13 @@ export function pushRecipients(leaders, { leaderIds, crews, authorId }) {
   return [...ids].filter(id => leaders.some(l => l.id === id))
 }
 
+// Admins who'd otherwise not hear about a mention: not tagged, not in a
+// tagged crew, not the author.
+export function adminCopies(leaders, payload, admins) {
+  const to = pushRecipients(leaders, payload).map(id => leaders.find(l => l.id === id))
+  return withAdmins(leaders, to, admins).slice(to.length).filter(l => l.id !== String(payload.authorId))
+}
+
 async function pushMentions({ noteId, personId, authorId, authorName, leaderIds, crews, quote }, leaders, guest, log) {
   const labels = Object.fromEntries(MINISTRY.crews.map(c => [c.key, c.label]))
   const direct = new Set(leaderIds.map(String))
@@ -149,6 +162,12 @@ async function pushMentions({ noteId, personId, authorId, authorName, leaderIds,
     if (!groups.has(via)) groups.set(via, [])
     groups.get(via).push(id)
   }
+  // Admin copies name who was mentioned: "Connor mentioned Ana and College Life".
+  const names = [...leaderIds.map(id => leaders.find(l => l.id === String(id))?.first).filter(Boolean), ...crews.map(c => labels[c])]
+  const tagged = names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}` : names[0] || 'someone'
+  const copies = adminCopies(leaders, { leaderIds, crews, authorId })
+  if (copies.length) groups.set(tagged, [...(groups.get(tagged) || []), ...copies.map(l => l.id)])
+  const isCopy = new Set(copies.map(l => l.id))
   const countFor = await badgeContext().catch(err => { console.error('badge count failed:', err.message); return null })
   const sends = []
   for (const [via, ids] of groups) for (const id of ids) {
@@ -157,7 +176,7 @@ async function pushMentions({ noteId, personId, authorId, authorName, leaderIds,
       title: `${author} mentioned ${via}`, body,
       url: `/people#/person/${personId}`, tag: `mention-${noteId}`,
       badgeFor: countFor && name ? d => countFor(name, d.crew) : undefined,
-      log, logName: name,
+      log, logName: name, logDetail: isCopy.has(id) ? 'admin copy' : '',
     }).catch(err => { console.error('push to', id, 'failed:', err.message); return 0 }))
   }
   const reached = (await Promise.all(sends)).filter(n => n > 0).length
