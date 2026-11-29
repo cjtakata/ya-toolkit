@@ -3,6 +3,7 @@ import LoginScreen from './components/LoginScreen.jsx'
 import PeopleList from './components/PeopleList.jsx'
 import DetailPanel from './components/DetailPanel.jsx'
 import AppTopBar from './components/AppTopBar.jsx'
+import useSwipeTabs from './components/useSwipeTabs.js'
 import Sheet from './components/Sheet.jsx'
 import { LIST_META } from './components/listMeta.js'
 
@@ -255,6 +256,19 @@ function AuthenticatedApp({ user, onUserChange, onLogout }) {
     setTab(t)
   }
 
+  // Swipe left/right on the page body to move between Home and People, in the
+  // same order as the top-bar switcher. The tab you land on slides in from the
+  // side you swiped toward.
+  const [enter, setEnter] = useState(null)   // { tab, dir: 'next' | 'prev' }
+  const swipeRef = useSwipeTabs({
+    tabs: TABS, tab, enabled: !loading,
+    onSwipe: (t, dir) => { setEnter({ tab: t, dir }); changeTab(t) },
+  })
+  const tabViewProps = t => ({
+    className: `tab-view${tab === t ? '' : ' tab-hidden'}${enter?.tab === t && tab === t ? ` tab-enter-${enter.dir}` : ''}`,
+    onAnimationEnd: e => { if (e.target === e.currentTarget) setEnter(null) },
+  })
+
   // From Home: jump to Search with a filter applied
   function openSearch(filter) {
     setPreset(prev => ({ ...filter, n: (prev?.n || 0) + 1 }))
@@ -384,8 +398,8 @@ function AuthenticatedApp({ user, onUserChange, onLogout }) {
       {user.viewOnly && (
         <div className="viewonly-bar" role="note"><Eye size={14} /> View-only access: you can look around, leave notes and @mention leaders, but other changes are turned off.</div>
       )}
-      <div className="app-body">
-        <div className={`tab-view${tab === 'home' ? '' : ' tab-hidden'}`}>
+      <div className="app-body" ref={swipeRef}>
+        <div {...tabViewProps('home')}>
           <HomeTab
             greetName={user.nickname || currentUser.split(' ')[0]}
             cards={currentCards}
@@ -404,7 +418,7 @@ function AuthenticatedApp({ user, onUserChange, onLogout }) {
           />
         </div>
         {/* Search stays mounted so filters survive switching tabs */}
-        <div className={`tab-view${tab === 'search' ? '' : ' tab-hidden'}`}>
+        <div {...tabViewProps('search')}>
           <PeopleList
             people={allPeople}
             cardsByPerson={cardsByPerson}
