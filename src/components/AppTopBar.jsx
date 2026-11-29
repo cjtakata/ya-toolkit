@@ -1,5 +1,6 @@
 import { House, Users } from 'lucide-react'
 import { initialsOf } from './Avatar.jsx'
+import { thumbStyle } from './useSwipeTabs.js'
 
 // Top bar = app chrome only: YA mark · Home / People switcher · avatar.
 // Everything below it belongs to the section you're on. Nothing is pinned to
@@ -23,6 +24,8 @@ export default function AppTopBar({ tab, onChange, user, badge = 0, onOpenProfil
         </button>
 
         <div className="segmented" role="tablist" aria-label="Sections">
+          <span className="segment-thumb" data-tab-thumb aria-hidden="true"
+            style={thumbStyle(Math.max(0, SEGMENTS.findIndex(s => s.key === tab)), SEGMENTS.length)} />
           {SEGMENTS.map(({ key, label, Icon }) => {
             const on = tab === key
             return (

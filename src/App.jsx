@@ -3,7 +3,7 @@ import LoginScreen from './components/LoginScreen.jsx'
 import PeopleList from './components/PeopleList.jsx'
 import DetailPanel from './components/DetailPanel.jsx'
 import AppTopBar from './components/AppTopBar.jsx'
-import useSwipeTabs from './components/useSwipeTabs.js'
+import useSwipeTabs, { trackStyle } from './components/useSwipeTabs.js'
 import Sheet from './components/Sheet.jsx'
 import { LIST_META } from './components/listMeta.js'
 
@@ -257,17 +257,15 @@ function AuthenticatedApp({ user, onUserChange, onLogout }) {
   }
 
   // Swipe left/right on the page body to move between Home and People, in the
-  // same order as the top-bar switcher. The tab you land on slides in from the
-  // side you swiped toward.
-  const [enter, setEnter] = useState(null)   // { tab, dir: 'next' | 'prev' }
-  const swipeRef = useSwipeTabs({
-    tabs: TABS, tab, enabled: !loading,
-    onSwipe: (t, dir) => { setEnter({ tab: t, dir }); changeTab(t) },
-  })
+  // same order as the top-bar switcher. Both pages stay drawn side by side, so
+  // swipes and taps slide straight to a page that's already there.
+  const swipeRef = useSwipeTabs({ tabs: TABS, tab, enabled: !loading, onSwipe: changeTab })
   const tabViewProps = t => ({
-    className: `tab-view${tab === t ? '' : ' tab-hidden'}${enter?.tab === t && tab === t ? ` tab-enter-${enter.dir}` : ''}`,
-    onAnimationEnd: e => { if (e.target === e.currentTarget) setEnter(null) },
+    className: 'tab-view',
+    'aria-hidden': tab === t ? undefined : true,
+    inert: tab === t ? undefined : '',     // off-screen page: no focus, no taps
   })
+
 
   // From Home: jump to Search with a filter applied
   function openSearch(filter) {
@@ -398,7 +396,9 @@ function AuthenticatedApp({ user, onUserChange, onLogout }) {
       {user.viewOnly && (
         <div className="viewonly-bar" role="note"><Eye size={14} /> View-only access: you can look around, leave notes and @mention leaders, but other changes are turned off.</div>
       )}
-      <div className="app-body" ref={swipeRef}>
+      <div className="app-body">
+        <div className="tab-pager" ref={swipeRef}>
+        <div className="tab-track" style={trackStyle(TABS.indexOf(tab))}>
         <div {...tabViewProps('home')}>
           <HomeTab
             greetName={user.nickname || currentUser.split(' ')[0]}
@@ -432,6 +432,8 @@ function AuthenticatedApp({ user, onUserChange, onLogout }) {
             currentUser={currentUser}
             onPullRefresh={refreshAll}
           />
+        </div>
+        </div>
         </div>
         {!isPhone && <DetailPanel {...detailProps(selectedPerson)} />}
       </div>
