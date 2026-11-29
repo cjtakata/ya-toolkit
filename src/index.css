@@ -206,7 +206,10 @@ svg.lucide { vertical-align: middle; }
   transition: transform .32s cubic-bezier(.22,.8,.24,1);
   will-change: transform;
 }
-.tab-track > .tab-view { flex: 0 0 100%; touch-action: pan-y pinch-zoom; }
+.tab-track > .tab-view { flex: 0 0 100%; }
+/* Up/down is the browser's; sideways is ours. Set on the scrollers too, since a
+   scroller's own touch-action is what the browser checks when you touch it. */
+.tab-track > .tab-view, .tab-track .home-scroll, .tab-track .people-list { touch-action: pan-y pinch-zoom; }
 
 /* ── Top bar: YA mark · Home / People · avatar ──────────── */
 .topbar {

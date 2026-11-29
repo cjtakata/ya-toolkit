@@ -6,22 +6,34 @@ import { useEffect, useRef } from 'react'
 // it slides in, and the switcher's pill ([data-tab-thumb]) follows the finger.
 // Usage: const ref = useSwipeTabs({ tabs, tab, onSwipe })
 //        <div className="tab-pager" ref={ref}><div className="tab-track">…</div></div>
-// onSwipe(nextTab) is called once a swipe commits. The track's resting
-// position comes from React (trackStyle/thumbStyle below); this hook only
-// moves it while a finger is down and hands it back on release.
+// onSwipe(nextTab) is called the moment a swipe is released toward a new tab.
+// The track's resting position comes from React (trackStyle/thumbStyle below);
+// this hook only moves it while a finger is down and on the way to rest.
 //
-// It only claims a gesture once it's clearly sideways, so vertical scrolling,
-// pull-to-refresh and taps work as before. Gestures that start on a text field,
-// inside anything that scrolls sideways, on [data-no-swipe], or right at the
-// screen's edge (Safari's own back swipe) are left alone.
-const LOCK   = 10      // px of movement before deciding sideways vs. up/down
-const RATIO  = 1.2     // sideways must beat vertical by this much
-const COMMIT = 0.3     // fraction of the width that switches tabs on release…
-const FLICK  = 0.35    // …or a quick flick, in px/ms
-const EDGE   = 20      // px at each screen edge reserved for the browser
+// What keeps it feeling native:
+// · Listeners are passive, so they never hold up the browser's own scrolling.
+//   `touch-action: pan-y` on the pages (index.css) is what keeps a sideways
+//   drag from scrolling, so no preventDefault is needed.
+// · The page moves 1:1 with the finger from where it first touched, one write
+//   per frame, and you can catch it mid-slide.
+// · Release goes wherever most of the page is (or the way it was flicked), and
+//   the ease-out lasts as long as the flick's speed says, like iOS.
+//
+// Gestures that start on a text field, inside anything that scrolls sideways,
+// on [data-no-swipe], or right at the screen's edge (Safari's own back swipe)
+// are left alone.
+const LOCK   = 6       // px of movement before deciding sideways vs. up/down
+const RATIO  = 1.15    // sideways must beat vertical by this much
+const BIAS   = 0.15    // with round(): a drag of ~35% of the width switches tabs…
+const FLICK  = 0.3     // …and so does a flick this fast, in px/ms
+const EDGE   = 16      // px at each screen edge reserved for the browser
+const EASE   = 'cubic-bezier(.2,.8,.2,1)'
 
 export const trackStyle = i => ({ transform: `translateX(${-i * 100}%)` })
 export const thumbStyle = (i, n) => ({ width: `calc((100% - 4px) / ${n})`, transform: `translateX(${i * 100}%)` })
+
+const clamp = (x, lo, hi) => Math.max(lo, Math.min(hi, x))
+const reducedMotion = () => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
 
 function blocksSwipe(target, root) {
   for (let n = target; n && n !== root; n = n.parentElement) {
@@ -34,6 +46,14 @@ function blocksSwipe(target, root) {
   return false
 }
 
+// Where the track is right now in tab units, mid-slide included.
+function currentPos(track, width) {
+  const m = getComputedStyle(track).transform
+  if (!m || m === 'none') return 0
+  const tx = new DOMMatrixReadOnly(m).m41
+  return -tx / width
+}
+
 export default function useSwipeTabs({ tabs, tab, onSwipe, enabled = true }) {
   const ref  = useRef(null)
   const live = useRef(null)
@@ -43,21 +63,20 @@ export default function useSwipeTabs({ tabs, tab, onSwipe, enabled = true }) {
     const root = ref.current
     if (!root || !enabled) return
     let g = null                 // the gesture in progress
+    let frame = 0
+    let settleTimer = 0
     let swallowClickUntil = 0
 
-    const parts = () => ({
-      track: root.querySelector(':scope > .tab-track'),
-      thumb: document.querySelector('[data-tab-thumb]'),
-    })
-    // pos is a tab index, fractional while dragging.
-    function place(p, pos, animate) {
+    const track = () => root.querySelector(':scope > .tab-track')
+    const thumb = () => document.querySelector('[data-tab-thumb]')
+
+    // pos is a tab index, fractional while dragging; ms = 0 means follow the finger.
+    function place(pos, ms) {
       const n = live.current.tabs.length
-      const t = animate ? '' : 'none'
-      if (p.track) { p.track.style.transition = t; p.track.style.transform = `translateX(${-pos * 100}%)` }
-      if (p.thumb) {
-        p.thumb.style.transition = t
-        p.thumb.style.transform = `translateX(${Math.max(0, Math.min(n - 1, pos)) * 100}%)`
-      }
+      const t = ms ? `transform ${ms}ms ${EASE}` : 'none'
+      const tr = track(), th = thumb()
+      if (tr) { tr.style.transition = t; tr.style.transform = `translateX(${-pos * 100}%)` }
+      if (th) { th.style.transition = t; th.style.transform = `translateX(${clamp(pos, 0, n - 1) * 100}%)` }
     }
 
     function start(e) {
@@ -66,8 +85,12 @@ export default function useSwipeTabs({ tabs, tab, onSwipe, enabled = true }) {
       const t = e.touches[0]
       if (t.clientX < EDGE || t.clientX > window.innerWidth - EDGE) return
       if (!e.target.closest?.('.tab-view') || blocksSwipe(e.target, root)) return
-      const now = performance.now()
-      g = { x: t.clientX, y: t.clientY, dir: null, dx: 0, lastX: t.clientX, lastT: now, v: 0 }
+      g = { x: t.clientX, y: t.clientY, dir: null, pos: 0, v: 0, lastX: t.clientX, lastT: e.timeStamp }
+    }
+
+    function draw() {
+      frame = 0
+      if (g?.dir === 'x') place(g.pos, 0)
     }
 
     function move(e) {
@@ -77,51 +100,61 @@ export default function useSwipeTabs({ tabs, tab, onSwipe, enabled = true }) {
       const dx = t.clientX - g.x, dy = t.clientY - g.y
       if (!g.dir) {
         if (Math.abs(dx) < LOCK && Math.abs(dy) < LOCK) return
-        // Up/down, or pull-to-refresh already has it: let it go.
+        // Up/down, or pull-to-refresh already has it: leave it to the browser.
         if (e.defaultPrevented || Math.abs(dx) < Math.abs(dy) * RATIO) { g = null; return }
         g.dir = 'x'
-        g.p = parts()
         g.width = root.clientWidth || window.innerWidth
-        // Start from the finger, not from where the lock happened, so the page doesn't jump.
-        g.x = t.clientX
+        const tr = track()
+        g.from = tr ? currentPos(tr, g.width) : live.current.tabs.indexOf(live.current.tab)   // catch a slide in flight
+        clearTimeout(settleTimer)
       }
-      if (e.cancelable) e.preventDefault()      // we're swiping, not scrolling
-      const now = performance.now()
-      const dt = now - g.lastT
-      if (dt > 0) g.v = 0.7 * ((t.clientX - g.lastX) / dt) + 0.3 * g.v   // smoothed px/ms
-      g.lastX = t.clientX; g.lastT = now
-      g.dx = t.clientX - g.x
+      const dt = e.timeStamp - g.lastT
+      if (dt > 0) g.v = 0.6 * ((t.clientX - g.lastX) / dt) + 0.4 * g.v     // smoothed px/ms
+      g.lastX = t.clientX; g.lastT = e.timeStamp
+      g.dx = dx
 
-      const { tabs, tab } = live.current
-      const i = tabs.indexOf(tab)
-      let frac = -g.dx / g.width
-      const target = i + frac
-      if (target < 0 || target > tabs.length - 1) frac *= 0.3   // resist past the first/last tab
-      place(g.p, i + frac, false)
+      // 1:1 with the finger from the first touch; rubber-band past the ends.
+      const max = live.current.tabs.length - 1
+      const raw = g.from - dx / g.width
+      const edge = clamp(raw, 0, max)
+      g.pos = edge + (raw - edge) * 0.3
+      if (!frame) frame = requestAnimationFrame(draw)
     }
 
-    function end() {
+    function end(e) {
       if (!g) return
       const s = g; g = null
       if (s.dir !== 'x') return
-      swallowClickUntil = performance.now() + 400
+      cancelAnimationFrame(frame); frame = 0
+      swallowClickUntil = performance.now() + 350
+
       const { tabs, tab, onSwipe } = live.current
-      const i = tabs.indexOf(tab)
-      // A flick goes the way it was flung; otherwise go where most of the page is.
-      const stale = performance.now() - s.lastT > 80
-      const v = stale ? 0 : s.v
-      let next = i
-      if (Math.abs(v) > FLICK) next = v < 0 ? i + 1 : i - 1
-      else if (Math.abs(s.dx) > s.width * COMMIT) next = s.dx < 0 ? i + 1 : i - 1
-      next = Math.max(0, Math.min(tabs.length - 1, next))
-      place(s.p, next, true)                     // ease from here to the resting spot
-      if (next !== i) onSwipe(tabs[next])
+      const max = tabs.length - 1
+      const v = e.timeStamp - s.lastT > 90 ? 0 : s.v     // finger stopped before lifting: no flick
+      let target
+      if (Math.abs(v) > FLICK) target = v < 0 ? Math.floor(s.pos) + 1 : Math.ceil(s.pos) - 1
+      else target = Math.round(s.pos + (s.dx < 0 ? BIAS : -BIAS))
+      target = clamp(target, 0, max)
+
+      // Ease out over the distance left, at about the speed it was flicked.
+      const left = Math.abs(target - s.pos) * s.width
+      const ms = reducedMotion() ? 0 : Math.round(clamp(left / Math.max(Math.abs(v), 1), 160, 360))
+      if (ms) place(target, ms)
+      else place(target, 0)
+      clearTimeout(settleTimer)
+      settleTimer = setTimeout(() => {            // hand the transition back to CSS for taps
+        const tr = track(), th = thumb()
+        if (tr) tr.style.transition = ''
+        if (th) th.style.transition = ''
+      }, ms + 50)
+      if (tabs[target] !== tab) onSwipe(tabs[target])
     }
 
     function cancel() {
       if (g?.dir === 'x') {
+        cancelAnimationFrame(frame); frame = 0
         const { tabs, tab } = live.current
-        place(g.p, tabs.indexOf(tab), true)
+        place(tabs.indexOf(tab), 240)
       }
       g = null
     }
@@ -131,16 +164,18 @@ export default function useSwipeTabs({ tabs, tab, onSwipe, enabled = true }) {
       if (performance.now() < swallowClickUntil) { e.preventDefault(); e.stopPropagation() }
     }
 
-    root.addEventListener('touchstart', start, { passive: true })
-    root.addEventListener('touchmove', move, { passive: false })
-    root.addEventListener('touchend', end)
-    root.addEventListener('touchcancel', cancel)
+    const passive = { passive: true }
+    root.addEventListener('touchstart', start, passive)
+    root.addEventListener('touchmove', move, passive)
+    root.addEventListener('touchend', end, passive)
+    root.addEventListener('touchcancel', cancel, passive)
     root.addEventListener('click', click, true)
     return () => {
-      root.removeEventListener('touchstart', start)
-      root.removeEventListener('touchmove', move)
-      root.removeEventListener('touchend', end)
-      root.removeEventListener('touchcancel', cancel)
+      cancelAnimationFrame(frame); clearTimeout(settleTimer)
+      root.removeEventListener('touchstart', start, passive)
+      root.removeEventListener('touchmove', move, passive)
+      root.removeEventListener('touchend', end, passive)
+      root.removeEventListener('touchcancel', cancel, passive)
       root.removeEventListener('click', click, true)
     }
   }, [enabled])

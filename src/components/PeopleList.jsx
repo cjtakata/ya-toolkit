@@ -1,5 +1,5 @@
 import usePullToRefresh from './usePullToRefresh.jsx'
-import { useState, useMemo, useEffect, useRef } from 'react'
+import { memo, useState, useMemo, useEffect, useRef } from 'react'
 import { Search, SlidersHorizontal, X, Check } from 'lucide-react'
 import PersonRow from './PersonRow.jsx'
 import Sheet from './Sheet.jsx'
@@ -34,7 +34,8 @@ function Choices({ label, options, value, onChange }) {
 
 const LIST_OPTIONS = CREW_OPTIONS
 
-export default function PeopleList({
+// Memoized: its props are all stable, so switching tabs doesn't re-render the whole list mid-slide.
+export default memo(function PeopleList({
   people, loading, error, statusOptions = [],
   myCrew = 'all', preset = null, cardsByPerson = {}, selectedId, onSelect, currentUser, onPullRefresh,
 }) {
@@ -178,4 +179,4 @@ export default function PeopleList({
       </div>
     </div>
   )
-}
+})
