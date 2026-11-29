@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 
 // iOS-style sheet: slides up over the app (eased in and out) and dims what's
 // behind it. Closes on "Done", a tap on the backdrop, Escape, or a drag down
@@ -9,6 +10,9 @@ import { useEffect, useRef, useState } from 'react'
 //              its own top row — mark it with data-sheet-handle to make it draggable)
 //   showTitle – false keeps just the Done button (the title is still read by screen readers)
 //   tall     – open at full sheet height (for content that loads in, like a profile)
+//
+// It renders into <body>, so a sheet opened from inside a page (like People's
+// Filters) covers the screen even though the pages slide on a transformed track.
 const CLOSE_DISTANCE = 0.35   // drag at least 35% of the sheet's height…
 const FLICK_SPEED    = 0.9    // …or flick at least this fast (px per ms)…
 const FLICK_MIN      = 70     // …and at least this far, so a small bump never closes it
@@ -151,7 +155,7 @@ export default function Sheet({ open, title = null, showTitle = true, tall = fal
   }, [mounted])
 
   if (!mounted) return null
-  return (
+  return createPortal(
     <div className={`sheet-layer${shown ? ' shown' : ''}`}>
       <div className="sheet-backdrop" ref={backRef} onClick={onClose} />
       <div className={`sheet${tall ? ' sheet-tall' : ''}`} ref={sheetRef} role="dialog" aria-modal="true" aria-label={title || undefined}>
@@ -164,6 +168,7 @@ export default function Sheet({ open, title = null, showTitle = true, tall = fal
         )}
         <div className="sheet-body" ref={bodyRef}>{children}</div>
       </div>
-    </div>
+    </div>,
+    document.body,
   )
 }

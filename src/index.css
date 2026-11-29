@@ -784,7 +784,9 @@ a.detail-email:hover { color: var(--primary); text-decoration: underline; }
 .msg-save { width: auto; padding: 10px 18px; }
 
 /* ── People: compact header, Filters sheet ───────────────── */
-.people-top { background: var(--surface); border-bottom: 1px solid var(--border); padding: 16px 16px 12px; }
+/* Same page background and spacing as Home's header, so sliding between them is seamless */
+.people-top { padding: 20px 16px 12px; }
+.people-top .search-input { background: var(--surface); }
 .people-head { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; margin-bottom: 12px; }
 .people-head .section-sub { margin-top: 0; }
 .people-search-row { display: flex; gap: 8px; align-items: stretch; }
