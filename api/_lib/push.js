@@ -105,13 +105,15 @@ function configure() {
 }
 
 // Send one notification to every device of one leader. Devices the push
-// service says are gone (404/410) are forgotten. → number of devices reached
+// service says are gone (404/410) are forgotten. note.logDetail (optional,
+// e.g. "admin copy") goes in front of that leader's log line.
+// → number of devices reached
 export async function pushTo(pcoId, note) {
   if (!pushReady()) return 0
   configure()
   const devices = await devicesFor(pcoId)
   if (!devices.length) {
-    logLine(note.log, { id: pcoId, name: note.logName }, { channel: 'push', result: 'off' })
+    logLine(note.log, { id: pcoId, name: note.logName }, { channel: 'push', result: 'off', ...(note.logDetail ? { detail: note.logDetail } : {}) })
     return 0
   }
   // Each device gets its own badge number (its crew choice can differ):
@@ -142,7 +144,7 @@ export async function pushTo(pcoId, note) {
   }
   logLine(note.log, { id: pcoId, name: note.logName }, {
     channel: 'push', result: reached ? 'sent' : 'failed',
-    detail: `${reached} of ${devices.length} device${devices.length === 1 ? '' : 's'}`,
+    detail: [note.logDetail, `${reached} of ${devices.length} device${devices.length === 1 ? '' : 's'}`].filter(Boolean).join(' · '),
   })
   return reached
 }

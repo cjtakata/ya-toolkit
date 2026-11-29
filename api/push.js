@@ -51,7 +51,7 @@ export default async function handler(req, res) {
         log, logName: user.global_name,
         badgeFor: countFor ? d => countFor(user.global_name, d.crew) : undefined,
         title: 'Notifications are on',
-        body: `${first ? `${first}, you'll` : "You'll"} get a notification here for new guests in your crew and @mentions.`,
+        body: `${first ? `${first}, you'll` : "You'll"} get a notification here for ${isAdmin(user) ? 'every new guest and @mention' : 'new guests in your crew and @mentions'}.`,
         url: '/people', tag: 'test',
       })
       await saveLog(log).catch(() => {})

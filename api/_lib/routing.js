@@ -6,7 +6,8 @@
 //      (ministry.config.js crewByAge). Saved to Planning Center if blank.
 //   2. Only if the card is still Waiting for Claim and it's the guest's only
 //      open card (a second one means leaders were already told), and only
-//      once per card: tell that crew's leaders (no crew → admins).
+//      once per card: tell that crew's leaders (no crew → admins). Admins get
+//      a push for every new guest too, one per person even if they lead it.
 //
 // NEW_GUEST_ROUTING (Vercel env):
 //   unset / "push"  push notifications only; Zapier still sets the crew and
@@ -45,6 +46,14 @@ const todayThere = () => new Date().toLocaleDateString('en-CA', { timeZone: MINI
 // Crew guests → that crew's leaders; no crew → the admins.
 export function leadersFor(leaders, crew, admins = adminIds()) {
   return crew ? leaders.filter(l => l.crew === crew) : leaders.filter(l => admins.includes(l.id))
+}
+
+// Admins hear about everything the app tells leaders: the leaders a
+// notification goes to, plus every admin not already on the list (each
+// person once). Admins are found among the leaders, like alertMissingCard.
+export function withAdmins(leaders, to, admins = adminIds()) {
+  const ids = new Set(to.map(l => l.id))
+  return [...to, ...leaders.filter(l => admins.includes(l.id) && !ids.has(l.id))]
 }
 
 // "Levi Taggart (College Life) filled out a card. Claim & text them: <link>"
@@ -94,7 +103,9 @@ export async function routeNewCard({ cardId, personId, workflowId }) {
 
   const leaders = await loadLeaders()
   const intended = leadersFor(leaders, crew)
-  if (!intended.length) return { ...base, crewSet, skipped: 'no-leaders-for-crew' }
+  // Push also reaches every admin (a crew with no leaders still reaches them).
+  const pushedTo = withAdmins(leaders, intended)
+  if (!pushedTo.length) return { ...base, crewSet, skipped: 'no-leaders-for-crew' }
 
   // Once per card, even if Planning Center delivers the event again.
   if (!(await firstTime(`newguest-${cardId}`, { personId: String(personId) }))) return { ...base, crewSet, skipped: 'already-notified' }
@@ -106,10 +117,10 @@ export async function routeNewCard({ cardId, personId, workflowId }) {
   if (!appTexts) for (const l of intended) logLine(log, l, { channel: 'text', result: textingOn() ? 'zapier' : 'off' })
   const [texted, pushed] = await Promise.all([
     appTexts ? textLeaders(intended, guest, crew, age, personId, log) : Promise.resolve(null),
-    pushReady() ? pushLeaders(intended, guest, crew, personId, cardId, log) : Promise.resolve(null),
+    pushReady() ? pushLeaders(pushedTo, guest, crew, personId, cardId, log, new Set(intended.map(l => l.id))) : Promise.resolve(null),
   ])
   await saveLog(log).catch(err => console.error('notification log failed:', err.message))
-  return { ...base, crewSet, intended: intended.map(l => l.name), texted, pushed }
+  return { ...base, crewSet, intended: intended.map(l => l.name), admins: pushedTo.slice(intended.length).map(l => l.name), texted, pushed }
 }
 
 async function textLeaders(intended, guest, crew, age, personId, log) {
@@ -132,14 +143,15 @@ async function textLeaders(intended, guest, crew, age, personId, log) {
   return { sent, of: outgoing.length, test: !!testTo }
 }
 
-async function pushLeaders(intended, guest, crew, personId, cardId, log) {
+// crewLeaders: ids of the leaders it's for; anyone else is an admin copy.
+async function pushLeaders(to, guest, crew, personId, cardId, log, crewLeaders) {
   const countFor = await badgeContext().catch(() => null)
-  const counts = await Promise.all(intended.map(l => pushTo(l.id, {
+  const counts = await Promise.all(to.map(l => pushTo(l.id, {
     title: `New guest: ${guest}`,
     body: crew ? `${LABEL[crew]} · filled out a connection card. Tap to claim.` : 'Needs a crew · filled out a connection card. Tap to claim.',
     url: `/people#/person/${personId}`, tag: `newguest-${cardId}`,
     badgeFor: countFor ? d => countFor(l.name, d.crew) : undefined,
-    log, logName: l.name,
+    log, logName: l.name, logDetail: crewLeaders.has(l.id) ? '' : 'admin copy',
   }).catch(err => { console.error('new guest push failed:', l.id, err.message); return 0 })))
   return { leaders: counts.filter(n => n > 0).length }
 }
