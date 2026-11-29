@@ -1,10 +1,14 @@
 import { useEffect, useRef } from 'react'
 
-// Swipe left/right on the body of the app to move between the top-bar tabs
-// (Home ⇄ People), in the same order as the switcher.
+// Swipe left/right to move between the top-bar tabs (Home ⇄ People), in the
+// same order as the switcher. Both pages sit side by side in a track
+// (.tab-pager > .tab-track > .tab-view…), so the next page is already drawn as
+// it slides in, and the switcher's pill ([data-tab-thumb]) follows the finger.
 // Usage: const ref = useSwipeTabs({ tabs, tab, onSwipe })
-//        <div ref={ref}> <div className="tab-view">…</div> … </div>
-// onSwipe(nextTab, 'next' | 'prev') is called once a swipe commits.
+//        <div className="tab-pager" ref={ref}><div className="tab-track">…</div></div>
+// onSwipe(nextTab) is called once a swipe commits. The track's resting
+// position comes from React (trackStyle/thumbStyle below); this hook only
+// moves it while a finger is down and hands it back on release.
 //
 // It only claims a gesture once it's clearly sideways, so vertical scrolling,
 // pull-to-refresh and taps work as before. Gestures that start on a text field,
@@ -12,9 +16,12 @@ import { useEffect, useRef } from 'react'
 // screen's edge (Safari's own back swipe) are left alone.
 const LOCK   = 10      // px of movement before deciding sideways vs. up/down
 const RATIO  = 1.2     // sideways must beat vertical by this much
-const COMMIT = 0.22    // fraction of the width that switches tabs on release…
-const FLICK  = 0.45    // …or a quick flick, in px/ms
+const COMMIT = 0.3     // fraction of the width that switches tabs on release…
+const FLICK  = 0.35    // …or a quick flick, in px/ms
 const EDGE   = 20      // px at each screen edge reserved for the browser
+
+export const trackStyle = i => ({ transform: `translateX(${-i * 100}%)` })
+export const thumbStyle = (i, n) => ({ width: `calc((100% - 4px) / ${n})`, transform: `translateX(${i * 100}%)` })
 
 function blocksSwipe(target, root) {
   for (let n = target; n && n !== root; n = n.parentElement) {
@@ -38,12 +45,19 @@ export default function useSwipeTabs({ tabs, tab, onSwipe, enabled = true }) {
     let g = null                 // the gesture in progress
     let swallowClickUntil = 0
 
-    const activeView = () => root.querySelector(':scope > .tab-view:not(.tab-hidden)')
-    function settle(el, animate) {
-      if (!el) return
-      el.style.transition = animate ? 'transform .2s cubic-bezier(.4,0,.2,1)' : ''
-      el.style.transform = ''
-      if (animate) el.addEventListener('transitionend', () => { el.style.transition = '' }, { once: true })
+    const parts = () => ({
+      track: root.querySelector(':scope > .tab-track'),
+      thumb: document.querySelector('[data-tab-thumb]'),
+    })
+    // pos is a tab index, fractional while dragging.
+    function place(p, pos, animate) {
+      const n = live.current.tabs.length
+      const t = animate ? '' : 'none'
+      if (p.track) { p.track.style.transition = t; p.track.style.transform = `translateX(${-pos * 100}%)` }
+      if (p.thumb) {
+        p.thumb.style.transition = t
+        p.thumb.style.transform = `translateX(${Math.max(0, Math.min(n - 1, pos)) * 100}%)`
+      }
     }
 
     function start(e) {
@@ -52,7 +66,8 @@ export default function useSwipeTabs({ tabs, tab, onSwipe, enabled = true }) {
       const t = e.touches[0]
       if (t.clientX < EDGE || t.clientX > window.innerWidth - EDGE) return
       if (!e.target.closest?.('.tab-view') || blocksSwipe(e.target, root)) return
-      g = { x: t.clientX, y: t.clientY, t0: performance.now(), dir: null, dx: 0, el: activeView() }
+      const now = performance.now()
+      g = { x: t.clientX, y: t.clientY, dir: null, dx: 0, lastX: t.clientX, lastT: now, v: 0 }
     }
 
     function move(e) {
@@ -65,14 +80,24 @@ export default function useSwipeTabs({ tabs, tab, onSwipe, enabled = true }) {
         // Up/down, or pull-to-refresh already has it: let it go.
         if (e.defaultPrevented || Math.abs(dx) < Math.abs(dy) * RATIO) { g = null; return }
         g.dir = 'x'
+        g.p = parts()
+        g.width = root.clientWidth || window.innerWidth
+        // Start from the finger, not from where the lock happened, so the page doesn't jump.
+        g.x = t.clientX
       }
       if (e.cancelable) e.preventDefault()      // we're swiping, not scrolling
-      g.dx = dx
+      const now = performance.now()
+      const dt = now - g.lastT
+      if (dt > 0) g.v = 0.7 * ((t.clientX - g.lastX) / dt) + 0.3 * g.v   // smoothed px/ms
+      g.lastX = t.clientX; g.lastT = now
+      g.dx = t.clientX - g.x
+
       const { tabs, tab } = live.current
       const i = tabs.indexOf(tab)
-      const canGo = dx < 0 ? i < tabs.length - 1 : i > 0
-      const shown = canGo ? dx : dx * 0.25       // resist at the first/last tab
-      if (g.el) { g.el.style.transition = 'none'; g.el.style.transform = `translateX(${shown}px)` }
+      let frac = -g.dx / g.width
+      const target = i + frac
+      if (target < 0 || target > tabs.length - 1) frac *= 0.3   // resist past the first/last tab
+      place(g.p, i + frac, false)
     }
 
     function end() {
@@ -82,20 +107,22 @@ export default function useSwipeTabs({ tabs, tab, onSwipe, enabled = true }) {
       swallowClickUntil = performance.now() + 400
       const { tabs, tab, onSwipe } = live.current
       const i = tabs.indexOf(tab)
-      const next = s.dx < 0 ? i + 1 : i - 1
-      const width = root.clientWidth || window.innerWidth
-      const far  = Math.abs(s.dx) > width * COMMIT
-      const fast = Math.abs(s.dx) > 30 && Math.abs(s.dx) / Math.max(1, performance.now() - s.t0) > FLICK
-      if ((far || fast) && next >= 0 && next < tabs.length) {
-        settle(s.el, false)
-        onSwipe(tabs[next], s.dx < 0 ? 'next' : 'prev')
-      } else {
-        settle(s.el, true)
-      }
+      // A flick goes the way it was flung; otherwise go where most of the page is.
+      const stale = performance.now() - s.lastT > 80
+      const v = stale ? 0 : s.v
+      let next = i
+      if (Math.abs(v) > FLICK) next = v < 0 ? i + 1 : i - 1
+      else if (Math.abs(s.dx) > s.width * COMMIT) next = s.dx < 0 ? i + 1 : i - 1
+      next = Math.max(0, Math.min(tabs.length - 1, next))
+      place(s.p, next, true)                     // ease from here to the resting spot
+      if (next !== i) onSwipe(tabs[next])
     }
 
     function cancel() {
-      if (g?.dir === 'x') settle(g.el, true)
+      if (g?.dir === 'x') {
+        const { tabs, tab } = live.current
+        place(g.p, tabs.indexOf(tab), true)
+      }
       g = null
     }
 
