@@ -16,8 +16,8 @@ import { useEffect, useRef } from 'react'
 //   drag from scrolling, so no preventDefault is needed.
 // · The page moves 1:1 with the finger from where it first touched, one write
 //   per frame, and you can catch it mid-slide.
-// · Release goes wherever most of the page is (or the way it was flicked), and
-//   the ease-out lasts as long as the flick's speed says, like iOS.
+// · Release goes wherever most of the page is (or the way it was flicked), then
+//   glides there over 340–460ms, leaving at the finger's own speed.
 //
 // Gestures that start on a text field, inside anything that scrolls sideways,
 // on [data-no-swipe], or right at the screen's edge (Safari's own back swipe)
@@ -27,7 +27,11 @@ const RATIO  = 1.15    // sideways must beat vertical by this much
 const BIAS   = 0.15    // with round(): a drag of ~35% of the width switches tabs…
 const FLICK  = 0.3     // …and so does a flick this fast, in px/ms
 const EDGE   = 16      // px at each screen edge reserved for the browser
-const EASE   = 'cubic-bezier(.2,.8,.2,1)'
+// Release: a decelerating glide (ease-out-quint shape) that starts at the
+// finger's speed. A flick carries straight in; a slow release eases in and out.
+const GLIDE_MIN = 340, GLIDE_MAX = 460   // ms; never shorter, so small distances don't snap
+const glideCurve = y1 => `cubic-bezier(.22,${y1.toFixed(3)},.36,1)`
+const DEFAULT_CURVE = glideCurve(1)
 
 export const trackStyle = i => ({ transform: `translateX(${-i * 100}%)` })
 export const thumbStyle = (i, n) => ({ width: `calc((100% - 4px) / ${n})`, transform: `translateX(${i * 100}%)` })
@@ -71,9 +75,9 @@ export default function useSwipeTabs({ tabs, tab, onSwipe, enabled = true }) {
     const thumb = () => document.querySelector('[data-tab-thumb]')
 
     // pos is a tab index, fractional while dragging; ms = 0 means follow the finger.
-    function place(pos, ms) {
+    function place(pos, ms, curve = DEFAULT_CURVE) {
       const n = live.current.tabs.length
-      const t = ms ? `transform ${ms}ms ${EASE}` : 'none'
+      const t = ms ? `transform ${ms}ms ${curve}` : 'none'
       const tr = track(), th = thumb()
       if (tr) { tr.style.transition = t; tr.style.transform = `translateX(${-pos * 100}%)` }
       if (th) { th.style.transition = t; th.style.transform = `translateX(${clamp(pos, 0, n - 1) * 100}%)` }
@@ -136,11 +140,16 @@ export default function useSwipeTabs({ tabs, tab, onSwipe, enabled = true }) {
       else target = Math.round(s.pos + (s.dx < 0 ? BIAS : -BIAS))
       target = clamp(target, 0, max)
 
-      // Ease out over the distance left, at about the speed it was flicked.
+      // Glide the rest of the way. Longer distances take a little longer. The
+      // curve's starting slope is set so the page leaves at the finger's speed
+      // when it's moving toward the target (curve slope at 0 is y1/x1, in
+      // distance-per-duration units), and from rest when it isn't.
       const left = Math.abs(target - s.pos) * s.width
-      const ms = reducedMotion() ? 0 : Math.round(clamp(left / Math.max(Math.abs(v), 1), 160, 360))
-      if (ms) place(target, ms)
-      else place(target, 0)
+      const ms = reducedMotion() ? 0 : Math.round(clamp(300 + left * 0.4, GLIDE_MIN, GLIDE_MAX))
+      // finger speed toward the target, px/ms (moving left = toward a higher index)
+      const toward = Math.max(0, -v * Math.sign(target - s.pos))
+      const y1 = left > 1 ? clamp((toward * ms * 0.22) / left, 0, 1) : 1
+      place(target, ms, glideCurve(y1))
       clearTimeout(settleTimer)
       settleTimer = setTimeout(() => {            // hand the transition back to CSS for taps
         const tr = track(), th = thumb()
@@ -154,7 +163,7 @@ export default function useSwipeTabs({ tabs, tab, onSwipe, enabled = true }) {
       if (g?.dir === 'x') {
         cancelAnimationFrame(frame); frame = 0
         const { tabs, tab } = live.current
-        place(tabs.indexOf(tab), 240)
+        place(tabs.indexOf(tab), reducedMotion() ? 0 : GLIDE_MIN)
       }
       g = null
     }
