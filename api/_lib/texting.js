@@ -54,6 +54,7 @@ export async function loadLeaders() {
       first,
       mobile: e164(phone?.attributes?.e164 || phone?.attributes?.number),
       crew: crew === 'unassigned' ? null : crew,
+      gender: asText(p.attributes?.gender) || null,   // "Male" / "Female" (new-guest routing)
     }
   })
 }
