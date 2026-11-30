@@ -6,8 +6,9 @@
 //      (ministry.config.js crewByAge). Saved to Planning Center if blank.
 //   2. Only if the card is still Waiting for Claim and it's the guest's only
 //      open card (a second one means leaders were already told), and only
-//      once per card: tell that crew's leaders (no crew → admins). Admins get
-//      a push for every new guest too, one per person even if they lead it.
+//      once per card: tell that crew's leaders of the guest's gender (no
+//      crew → admins; see leadersFor). Admins get a push for every new guest
+//      too, one per person even if they lead it.
 //
 // NEW_GUEST_ROUTING (Vercel env):
 //   unset / "push"  push notifications only; Zapier still sets the crew and
@@ -43,9 +44,25 @@ export function crewForAge(age) {
 }
 const todayThere = () => new Date().toLocaleDateString('en-CA', { timeZone: MINISTRY.texting.quietHours.timeZone })
 
-// Crew guests → that crew's leaders; no crew → the admins.
-export function leadersFor(leaders, crew, admins = adminIds()) {
-  return crew ? leaders.filter(l => l.crew === crew) : leaders.filter(l => admins.includes(l.id))
+// 'M', 'F' or null from a Planning Center gender ("Male", "Female", "M", "F").
+export function sexOf(gender) {
+  const c = String(gender || '').trim().charAt(0).toUpperCase()
+  return c === 'M' || c === 'F' ? c : null
+}
+
+// Who hears about a new guest:
+//   no crew                          → the admins
+//   guest's gender blank             → every leader of the crew
+//   crew has leaders of their gender → only those leaders (a leader with no
+//                                      gender in Planning Center isn't one)
+//   crew has none of their gender    → every leader of the crew
+export function leadersFor(leaders, crew, { gender = null, admins = adminIds() } = {}) {
+  if (!crew) return leaders.filter(l => admins.includes(l.id))
+  const crewLeaders = leaders.filter(l => l.crew === crew)
+  const sex = sexOf(gender)
+  if (!sex) return crewLeaders
+  const same = crewLeaders.filter(l => sexOf(l.gender) === sex)
+  return same.length ? same : crewLeaders
 }
 
 // Admins hear about everything the app tells leaders: the leaders a
@@ -85,7 +102,8 @@ export async function routeNewCard({ cardId, personId, workflowId }) {
   const existing = crewToList(crewDatum.data?.[0]?.attributes?.value)
   const existingCrew = existing === 'unassigned' ? null : existing
   const crew = existingCrew || crewForAge(age)
-  const base = { cardId: String(cardId), guest, age, crew, crewFrom: existingCrew ? 'profile' : crew ? 'age' : 'none', mode }
+  const gender = sexOf(a.gender)
+  const base = { cardId: String(cardId), guest, age, crew, gender, crewFrom: existingCrew ? 'profile' : crew ? 'age' : 'none', mode }
 
   // Save the crew from their age (Zapier does it otherwise, until it's off).
   let crewSet = false
@@ -102,7 +120,7 @@ export async function routeNewCard({ cardId, personId, workflowId }) {
   if (otherOpen.length) return { ...base, crewSet, skipped: 'guest-already-has-open-card' }
 
   const leaders = await loadLeaders()
-  const intended = leadersFor(leaders, crew)
+  const intended = leadersFor(leaders, crew, { gender })
   // Push also reaches every admin (a crew with no leaders still reaches them).
   const pushedTo = withAdmins(leaders, intended)
   if (!pushedTo.length) return { ...base, crewSet, skipped: 'no-leaders-for-crew' }
