@@ -1,9 +1,9 @@
 import { useEffect, useRef } from 'react'
 
-// Swipe left/right to move between the top-bar tabs (Home ⇄ People), in the
-// same order as the switcher. Both pages sit side by side in a track
+// Swipe left/right to move between the tab-bar tabs (Home ⇄ People ⇄ Profile),
+// in the same order as the bottom tab bar. The pages sit side by side in a track
 // (.tab-pager > .tab-track > .tab-view…), so the next page is already drawn as
-// it slides in, and the switcher's pill ([data-tab-thumb]) follows the finger.
+// it slides in, and the tab bar's pill ([data-tab-thumb]) follows the finger.
 // Usage: const ref = useSwipeTabs({ tabs, tab, onSwipe })
 //        <div className="tab-pager" ref={ref}><div className="tab-track">…</div></div>
 // onSwipe(nextTab) is called the moment a swipe is released toward a new tab.
