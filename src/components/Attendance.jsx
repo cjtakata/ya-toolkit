@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { CalendarCheck, CalendarDays, UserRoundCheck, Hourglass, RefreshCw } from 'lucide-react'
+import { CalendarCheck, CalendarDays, UserRoundCheck, Hourglass, RefreshCw, ChevronDown } from 'lucide-react'
 import Avatar from './Avatar.jsx'
 import { LIST_META } from './listMeta.js'
 import { MINISTRY } from '../../ministry.config.js'
@@ -53,6 +53,8 @@ export default function Attendance({ people = [], loading, onOpenPerson }) {
         <div className={`stat${drift.length ? ' stat-amber' : ''}`}><Hourglass size={18} />
           <span className="stat-num">{drift.length}</span><span className="stat-label">Not back in 3+ weeks</span></div>
       </div>
+
+      <Services people={people} onOpen={open} />
 
       <section className="home-section">
         <div className="home-section-head"><h2>Each week</h2></div>
@@ -110,18 +112,106 @@ export default function Attendance({ people = [], loading, onOpenPerson }) {
       </section>
 
       <p className="profile-hint">
-        From the YA Connect check-in kiosk. Each check-in is kept from when this was switched on; before that, only each
+        From YA Connect: the check-in kiosk and the connection card both count as a check-in. Each check-in is kept from when this was switched on; before that, only each
         person's most recent check-in (Last Seen in Planning Center) is known. “Came back” means a check-in on a later day than the text.
       </p>
     </div>
   )
 }
 
+// Each night anyone checked in, newest first: tap one to see who came.
+const SERVICES = 8
+const TZ = MINISTRY.texting.quietHours.timeZone
+const dayLabel = d => new Date(`${d}T12:00:00Z`).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' })
+const clock = at => new Date(at).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', timeZone: TZ })
+
+function Services({ people, onOpen }) {
+  const [data, setData] = useState(null)
+  const [error, setError] = useState('')
+  const [openDate, setOpenDate] = useState(null)
+  const [times, setTimes] = useState({})          // date → { personId: ISO time }
+  const [showAll, setShowAll] = useState(false)
+  const byId = useMemo(() => Object.fromEntries(people.map(p => [String(p.id), p])), [people])
+
+  function load(fresh) {
+    setError('')
+    fetch(`/api/people?checkins=1${fresh ? '&fresh=1' : ''}`)
+      .then(r => r.ok ? r.json() : r.json().then(j => Promise.reject(new Error(j.error))))
+      .then(d => { setData(d); if (d.days[0]) toggle(d.days[0].date, true) })
+      .catch(e => setError(e.message || "Couldn't load check-ins."))
+  }
+  useEffect(() => { load(false) }, [])
+
+  function toggle(date, forceOpen) {
+    setOpenDate(cur => (cur === date && !forceOpen ? null : date))
+    if (times[date]) return
+    fetch(`/api/people?checkins=1&date=${date}`)
+      .then(r => r.ok ? r.json() : Promise.reject(new Error()))
+      .then(d => setTimes(t => ({ ...t, [date]: d.times || {} })))
+      .catch(() => setTimes(t => ({ ...t, [date]: {} })))
+  }
+
+  const days = data?.days || []
+  const shown = showAll ? days : days.slice(0, SERVICES)
+  return (
+    <section className="home-section">
+      <div className="home-section-head">
+        <h2>Each service</h2>
+        {days.length > SERVICES && <button className="home-link" onClick={() => setShowAll(v => !v)}>{showAll ? 'Show less' : `Show all ${days.length}`}</button>}
+      </div>
+      {error ? (
+        <div className="home-error">{error}<button className="home-link" onClick={() => load(true)}><RefreshCw size={13} /> Try again</button></div>
+      ) : !data ? (
+        <div className="home-empty home-empty-quiet"><div><span>Loading…</span></div></div>
+      ) : days.length === 0 ? (
+        <div className="home-empty home-empty-quiet"><div><span>No check-ins yet.</span></div></div>
+      ) : (
+        <div className="home-list">
+          {shown.map(d => {
+            const isOpen = openDate === d.date
+            const partial = data.historyStart && d.date < data.historyStart
+            const t = times[d.date]
+            const list = [...d.people].sort((a, b) => (t?.[a.id] || '~').localeCompare(t?.[b.id] || '~') || a.name.localeCompare(b.name))   // by time, then name
+            return (
+              <div className={`leader-item${isOpen ? ' open' : ''}`} key={d.date}>
+                <div className="person-row leader-row att-week" role="button" tabIndex={0} aria-expanded={isOpen}
+                  onClick={() => toggle(d.date)}
+                  onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggle(d.date) } }}>
+                  <div className="person-info">
+                    <div className="person-name-row"><span className="person-name">{dayLabel(d.date)}</span></div>
+                    {partial && <div className="leader-sub">Only people who haven't been back since</div>}
+                  </div>
+                  <div className="leader-count"><span className="leader-num">{d.people.length}</span><span className="leader-unit">{d.people.length === 1 ? 'person' : 'people'}</span></div>
+                  <ChevronDown size={16} className="leader-chev" aria-hidden="true" />
+                </div>
+                {isOpen && (
+                  <div className="att-service-people">
+                    {list.map(x => {
+                      const p = byId[x.id]
+                      const at = t?.[x.id]
+                      const sub = at ? `Checked in ${clock(at)}` : !t && x.recorded ? 'Checked in' : partial || !x.recorded ? 'Time not saved' : 'Checked in'
+                      return p
+                        ? <PersonLine key={x.id} person={p} onOpen={onOpen} sub={sub} />
+                        : <PersonLine key={x.id} person={{ id: x.id, name: x.name }} sub={sub} pill="No YA Status" tone="muted" />
+                    })}
+                  </div>
+                )}
+              </div>
+            )
+          })}
+        </div>
+      )}
+    </section>
+  )
+}
+
 function PersonLine({ person, sub, onOpen, pill, tone }) {
   const lm = LIST_META[person.list]
+  const props = onOpen
+    ? { role: 'button', tabIndex: 0, onClick: () => onOpen(person.id), onKeyDown: e => { if (e.key === 'Enter') onOpen(person.id) } }
+    : { style: { cursor: 'default' } }
   return (
-    <div className="person-row leader-row" role="button" tabIndex={0}
-      onClick={() => onOpen(person.id)} onKeyDown={e => { if (e.key === 'Enter') onOpen(person.id) }}>
+    <div className="person-row leader-row" {...props}>
       <Avatar person={person} />
       <div className="person-info">
         <div className="person-name-row">

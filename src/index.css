@@ -1313,3 +1313,6 @@ a.notif-go { text-decoration: none; }
 @media (prefers-reduced-motion: reduce) {
   .tab-track, .segment-thumb { transition: none; }
 }
+
+/* Attendance → Each service: the people under an opened night */
+.att-service-people { padding: 0 0 6px 16px; border-left: 2px solid var(--border); margin: 0 0 8px 14px; }
