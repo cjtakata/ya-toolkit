@@ -120,6 +120,8 @@ export async function listCards({ allTime = false } = {}) {
       contactedAt: state === 'contacted' ? a.completed_at : null,
       claimedViaText: !!who.claimedViaText,
       overdue:     !!a.overdue,
+      stage:       a.stage || null,          // ready | snoozed | completed
+      movedToStepAt: a.moved_to_step_at || null,
     }
   })
 }
