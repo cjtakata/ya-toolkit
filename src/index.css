@@ -183,36 +183,14 @@ svg.lucide { vertical-align: middle; }
 .app-screen {
   display: flex;
   flex-direction: column;
-  /* room for the status strip, which is fixed above it (below) */
-  padding-top: calc(env(safe-area-inset-top) + var(--status-strip));
   /* Pin to the screen's edges instead of height: 100vh/100%. On iPhone, a
      home-screen web app with a translucent status bar reports 100%/100vh as
      shorter than the real screen, leaving a dead strip under the lists. */
   position: fixed;
   inset: 0;
-}
-/* A thin, solid strip pinned to the top of the screen, the colour of the page.
-   iOS 26 tints the status bar from whatever pinned, opaque, full-width bar sits
-   at the top of the screen, so this strip is what sets it. While a sheet is
-   open Sheet.jsx switches it to the dimmed colour in one step (iOS only picks up
-   a new colour in one step anyway), and its ::after overlay fades from the old
-   colour (--strip-from) on the backdrop's timing (--strip-fade, --strip-fade-tr),
-   so the strip, the status bar and the rest of the screen dim and clear together.
-   It sits above the sheets (it's already the dimmed colour, so the backdrop
-   doesn't darken it twice). It also covers the notch where a browser draws
-   under it (safe-area-inset-top, usually 0 in the home-screen app, whose
-   status bar is its own strip). Keep it solid, no blur. */
-:root { --status-strip: 8px; }
-.status-strip {
-  position: fixed; top: 0; left: 0; right: 0; z-index: 310; pointer-events: none;
-  height: calc(env(safe-area-inset-top) + var(--status-strip));
-  background: var(--bg);
-}
-.status-strip::after {
-  content: ''; position: absolute; inset: 0;
-  background: var(--strip-from, transparent);
-  opacity: var(--strip-fade, 0);
-  transition: var(--strip-fade-tr, none);
+  /* the home-screen app's status bar is its own opaque strip, so this is
+     usually 0; it only matters where a browser draws under the notch */
+  padding-top: env(safe-area-inset-top);
 }
 
 .tab-view {
@@ -347,7 +325,6 @@ svg.lucide { vertical-align: middle; }
   max-width: 640px; margin: 0 auto;
   padding: 20px 16px var(--scroll-end);
 }
-.tab-track .home-inner { padding-top: calc(20px - var(--status-strip)); }
 
 .stat-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 @media (min-width: 560px) { .stat-grid { grid-template-columns: repeat(4, 1fr); } }
@@ -820,7 +797,6 @@ a.detail-email:hover { color: var(--primary); text-decoration: underline; }
 /* ── People: compact header, Filters sheet ───────────────── */
 /* Same page background and spacing as Home's header, so sliding between them is seamless */
 .people-top { padding: 20px 16px 12px; }
-.tab-track .people-top { padding-top: calc(20px - var(--status-strip)); }
 .people-top .search-input { background: var(--surface); }
 .people-head { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; margin-bottom: 12px; }
 .people-head .section-sub { margin-top: 0; }

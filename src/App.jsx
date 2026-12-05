@@ -391,9 +391,6 @@ function AuthenticatedApp({ user, onUserChange, onLogout }) {
   })
 
   return (
-    <>
-    {/* outside .app-screen so it can sit above the sheets (index.css) */}
-    <div className="status-strip" aria-hidden="true" />
     <div className="app-screen">
       {user.viewOnly && (
         <div className="viewonly-bar" role="note"><Eye size={14} /> View-only access: you can look around, leave notes and @mention leaders, but other changes are turned off.</div>
@@ -485,6 +482,5 @@ function AuthenticatedApp({ user, onUserChange, onLogout }) {
         </Sheet>
       )}
     </div>
-    </>
   )
 }

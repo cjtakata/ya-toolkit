@@ -17,80 +17,6 @@ const CLOSE_DISTANCE = 0.35   // drag at least 35% of the sheet's height…
 const FLICK_SPEED    = 0.9    // …or flick at least this fast (px per ms)…
 const FLICK_MIN      = 70     // …and at least this far, so a small bump never closes it
 
-// The status bar dims with the backdrop.
-//
-// iOS tints the status bar (around the Dynamic Island) from what's at the top
-// of the page, the strip pinned there (.status-strip), but it only looks again
-// when the strip's layout changes, never during a fade, and when it looks it
-// reads what's visible on top. So:
-//  - the strip's own colour switches in one step the moment a sheet opens or
-//    the last one closes, and its overlay (::after, in the old colour) fades out
-//    on the backdrop's timing, so the strip fades with the screen;
-//  - the strip is taken out for two frames and put back straight away, so iOS
-//    can pick up the new colour as the fade starts;
-//  - and once more after the fade, when only the new colour is left, so the
-//    status bar always ends up matching the sheet, even if iOS read the overlay
-//    the first time. (PR 54 had only the first, and iOS read the overlay's old
-//    colour, so the status bar was a step behind.)
-//
-// Counted, so one sheet closing over another doesn't clear it early.
-const PAGE_TOP   = '#f8f9fb'   // --bg
-const DIMMED_TOP = '#a1a2a3'   // --bg under the backdrop's rgba(0,0,0,.35)
-const FADE       = 'opacity .42s cubic-bezier(.65,0,.35,1)'   // the backdrop's fade
-const SETTLED_MS = 480          // after the longest fade
-let openSheets = 0
-let topTarget  = 0        // 1 while any sheet is open: what the strip, and so iOS, shows
-let topLook    = 0        // how dimmed the top looks right now, 0 to 1
-let topFade    = 'none'   // how to get there
-let stripHidden = false
-let settleTimer = 0
-let nextCloseFade = null  // a swipe-down close finishes on its own timing
-
-const getStrip = () => document.querySelector('.status-strip')
-
-const paintFade = () => {
-  const strip = getStrip()
-  if (!strip || stripHidden) return
-  strip.style.setProperty('--strip-fade-tr', topFade)
-  // overlay in the other colour: open, it's the page colour fading out as the top dims
-  strip.style.setProperty('--strip-fade', String(topTarget ? 1 - topLook : topLook))
-}
-
-// Take the strip out for two frames and put it back, so iOS reads the top again
-const nudgeStrip = after => {
-  const strip = getStrip()
-  if (!strip || stripHidden) return
-  stripHidden = true
-  strip.style.display = 'none'
-  void strip.offsetHeight
-  requestAnimationFrame(() => requestAnimationFrame(() => {
-    strip.style.display = ''
-    void getComputedStyle(strip, '::after').opacity   // lay out at the start value, so the fade runs from it
-    stripHidden = false
-    after?.()
-  }))
-}
-
-const setTopDim = (look, fade = FADE) => {
-  const target = openSheets > 0 ? 1 : 0
-  const strip = getStrip()
-  if (strip && target !== topTarget) {
-    // Start the overlay at what's showing now, then switch the strip underneath it
-    strip.style.setProperty('--strip-fade-tr', 'none')
-    strip.style.setProperty('--strip-from', target ? PAGE_TOP : DIMMED_TOP)
-    strip.style.setProperty('--strip-fade', String(target ? 1 - topLook : topLook))
-    strip.style.background = target ? DIMMED_TOP : PAGE_TOP
-    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', target ? DIMMED_TOP : PAGE_TOP)
-    nudgeStrip(paintFade)
-    clearTimeout(settleTimer)
-    settleTimer = setTimeout(() => nudgeStrip(), SETTLED_MS)
-  }
-  topTarget = target
-  topLook = look
-  topFade = fade
-  paintFade()
-}
-
 export default function Sheet({ open, title = null, showTitle = true, tall = false, onClose, children }) {
   const [mounted, setMounted] = useState(open)
   const [shown, setShown]     = useState(false)
@@ -121,19 +47,6 @@ export default function Sheet({ open, title = null, showTitle = true, tall = fal
 
   useEffect(() => { if (open && bodyRef.current) bodyRef.current.scrollTop = 0 }, [open])
 
-  // Dim the top with the backdrop while shown; every way of closing (Done, a tap
-  // outside, a swipe down, Escape, going to another page, unmounting) ends here.
-  useEffect(() => {
-    if (!shown) return
-    openSheets++
-    setTopDim(1)
-    return () => {
-      openSheets = Math.max(0, openSheets - 1)
-      setTopDim(openSheets ? 1 : 0, nextCloseFade || FADE)
-      nextCloseFade = null
-    }
-  }, [shown])
-
   // ── Drag to dismiss, from the handle area only ────────────────────
   useEffect(() => {
     const sheet = sheetRef.current
@@ -148,12 +61,10 @@ export default function Sheet({ open, title = null, showTitle = true, tall = fal
       sheet.style.transition = animate ? '' : 'none'
       sheet.style.transform  = y > 0 ? `translateY(${y}px)` : ''
       const back = backRef.current
-      const dim = y > 0 ? Math.max(0, 1 - y / (sheet.offsetHeight || 1)) : 1
       if (back) {
         back.style.transition = animate ? '' : 'none'
-        back.style.opacity = y > 0 ? String(dim) : ''
+        back.style.opacity = y > 0 ? String(Math.max(0, 1 - y / (sheet.offsetHeight || 1))) : ''
       }
-      setTopDim(dim, animate ? FADE : 'none')   // the top follows the finger too
     }
 
     function start(y, target) {
@@ -191,7 +102,6 @@ export default function Sheet({ open, title = null, showTitle = true, tall = fal
         sheet.style.transition = `transform ${curve}`
         sheet.style.transform = ''
         if (backRef.current) { backRef.current.style.transition = `opacity ${curve}`; backRef.current.style.opacity = '' }
-        nextCloseFade = `opacity ${curve}`   // the top clears on the same timing
         onCloseRef.current()
       } else {
         paint(0, true)   // ease back into place
