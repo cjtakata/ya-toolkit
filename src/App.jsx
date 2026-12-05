@@ -447,10 +447,10 @@ function AuthenticatedApp({ user, onUserChange, onLogout }) {
           </div>
         </div>
         </div>
+        <TabBar tab={tab} onChange={changeTab} user={user} badge={waitingCount} />
         </div>
         {!isPhone && <DetailPanel {...detailProps(selectedPerson)} />}
       </div>
-      <TabBar tab={tab} onChange={changeTab} user={user} badge={waitingCount} />
       {isPhone && (
         <Sheet open={!!selectedPerson} tall onClose={() => setSelectedId(null)}>
           <DetailPanel variant="sheet" {...detailProps(sheetPerson)} />

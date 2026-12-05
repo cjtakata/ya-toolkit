@@ -34,7 +34,8 @@ const glideCurve = y1 => `cubic-bezier(.22,${y1.toFixed(3)},.36,1)`
 const DEFAULT_CURVE = glideCurve(1)
 
 export const trackStyle = i => ({ transform: `translateX(${-i * 100}%)` })
-export const thumbStyle = (i, n) => ({ width: `calc((100% - 4px) / ${n})`, transform: `translateX(${i * 100}%)` })
+// inset: the pill's gap from each edge of its bar, in px (matches the bar's padding in index.css)
+export const thumbStyle = (i, n, inset = 2) => ({ width: `calc((100% - ${inset * 2}px) / ${n})`, transform: `translateX(${i * 100}%)` })
 
 const clamp = (x, lo, hi) => Math.max(lo, Math.min(hi, x))
 const reducedMotion = () => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches

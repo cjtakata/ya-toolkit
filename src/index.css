@@ -179,7 +179,7 @@ svg.lucide { vertical-align: middle; }
   width: 100%;
 }
 
-/* ── App shell: tabs above, tab bar pinned to the bottom ───── */
+/* ── App shell: pages, with the tab bar floating over them ─── */
 .app-screen {
   display: flex;
   flex-direction: column;
@@ -213,32 +213,41 @@ svg.lucide { vertical-align: middle; }
 /* Up/down is the browser's; sideways is ours. Set on the scrollers too, since a
    scroller's own touch-action is what the browser checks when you touch it. */
 .tab-track > .tab-view, .tab-track .home-scroll, .tab-track .people-list { touch-action: pan-y pinch-zoom; }
-/* The pages end at the tab bar, so they only need ordinary room at the bottom
-   (sheets, which cover the whole screen, keep --scroll-end). */
-.tab-track .home-inner, .tab-track .people-list { padding-bottom: 32px; }
+/* The pages scroll under the floating tab bar, so each ends with room to clear it
+   (sheets, which cover the whole screen and the bar, keep --scroll-end). */
+.tab-track .home-inner, .tab-track .people-list { padding-bottom: var(--tabbar-clear); }
 
-/* ── Bottom tab bar: Home · People · Profile ─────────────── */
-/* Sits under the pages as the last row of the fixed app shell, so nothing
-   scrolls behind it. In iOS Safari the fixed shell ends above Safari's own
-   toolbar; in the home-screen app the bar pads for the home indicator. */
-.tabbar {
-  flex-shrink: 0; position: relative; z-index: 150;
-  background: var(--bg);
-  border-top: 1px solid var(--border);
-  padding: 6px 12px max(6px, env(safe-area-inset-bottom));
-  padding-left: max(12px, env(safe-area-inset-left)); padding-right: max(12px, env(safe-area-inset-right));
+/* ── Floating tab bar: Home · People · Profile ───────────── */
+/* A pill floating just above the bottom of the screen, over the pages, which
+   scroll under it. It sits inside the swipe pager, so on wide screens it
+   centres over the list. In iOS Safari the fixed app shell ends above Safari's
+   own toolbar; in the home-screen app it clears the home indicator. */
+:root {
+  --tabbar-gap: max(12px, calc(env(safe-area-inset-bottom) - 8px));  /* bar to screen bottom */
+  --tabbar-clear: calc(64px + var(--tabbar-gap) + 20px);               /* room pages leave at their end */
 }
-.tabbar-row { display: flex; position: relative; max-width: 480px; margin: 0 auto; padding: 2px; }
+.tabbar {
+  position: absolute; left: 0; right: 0; bottom: var(--tabbar-gap); z-index: 150;
+  display: flex; justify-content: center; pointer-events: none;
+  padding: 0 max(16px, env(safe-area-inset-left)) 0 max(16px, env(safe-area-inset-right));
+}
+.tabbar-row {
+  display: flex; position: relative; width: 100%; max-width: 360px; padding: 4px; pointer-events: auto;
+  background: color-mix(in srgb, var(--surface) 82%, transparent);
+  -webkit-backdrop-filter: saturate(180%) blur(20px); backdrop-filter: saturate(180%) blur(20px);
+  border: 1px solid color-mix(in srgb, var(--border) 80%, transparent); border-radius: var(--r-pill);
+  box-shadow: 0 8px 28px rgba(0,0,0,.14), 0 1px 3px rgba(0,0,0,.08);
+}
 /* The tinted pill behind the current tab. It slides with taps and follows a swipe. */
 .tabbar-thumb {
-  position: absolute; top: 2px; bottom: 2px; left: 2px;
-  background: var(--primary-light); border-radius: var(--r-lg); pointer-events: none;
+  position: absolute; top: 4px; bottom: 4px; left: 4px;
+  background: var(--primary-light); border-radius: var(--r-pill); pointer-events: none;
   transition: transform .32s cubic-bezier(.22,.8,.24,1);
 }
 .tabbar-btn {
   flex: 1; min-width: 0; position: relative;
   display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
-  background: none; border: none; border-radius: var(--r-lg); padding: 6px 4px 5px; cursor: pointer;
+  background: none; border: none; border-radius: var(--r-pill); padding: 5px 4px 4px; cursor: pointer;
   font-family: inherit; color: var(--muted);
   -webkit-tap-highlight-color: transparent; transition: color .2s;
 }
@@ -256,7 +265,7 @@ svg.lucide { vertical-align: middle; }
 .tabbar-badge {
   position: absolute; top: -3px; left: 50%; margin-left: 6px;
   min-width: 18px; height: 18px; padding: 0 5px; border-radius: var(--r-pill);
-  background: var(--warning); color: #fff; box-shadow: 0 0 0 2px var(--bg);
+  background: var(--warning); color: #fff; box-shadow: 0 0 0 2px var(--surface);
   font-size: var(--fs-caption); font-weight: var(--fw-bold); line-height: 18px; text-align: center;
   font-variant-numeric: tabular-nums;
 }
