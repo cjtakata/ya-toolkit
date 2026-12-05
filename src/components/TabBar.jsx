@@ -26,8 +26,9 @@ export const NAV_TABS = [
   { key: 'profile', label: 'Profile', avatar: true },
 ]
 
-// How many times wider the current tab is than the others (Forma's dock uses 2.2)
-const GROW = 2.2
+// How many times wider the current tab is than the others. Forma's dock uses 2.2;
+// 1.8 keeps the current tab's pill snug around its icon and name.
+const GROW = 1.8
 
 export default function TabBar({ tab, onChange, user, badge = 0 }) {
   const name     = user.global_name || user.username || '?'

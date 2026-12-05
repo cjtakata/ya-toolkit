@@ -232,7 +232,7 @@ svg.lucide { vertical-align: middle; }
   padding: 0 max(16px, env(safe-area-inset-left)) 0 max(16px, env(safe-area-inset-right));
 }
 .tabbar-row {
-  display: flex; position: relative; width: 100%; max-width: 360px; padding: 4px; pointer-events: auto;
+  display: flex; position: relative; width: 100%; max-width: 280px; padding: 4px; pointer-events: auto;
   background: color-mix(in srgb, var(--surface) 82%, transparent);
   -webkit-backdrop-filter: saturate(180%) blur(20px); backdrop-filter: saturate(180%) blur(20px);
   border: 1px solid color-mix(in srgb, var(--border) 80%, transparent); border-radius: var(--r-pill);
