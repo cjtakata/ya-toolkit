@@ -195,9 +195,9 @@ svg.lucide { vertical-align: middle; }
    iOS 26 tints the status bar from whatever pinned, opaque, full-width bar sits
    at the top of the screen, so this strip is what sets it. While a sheet is
    open Sheet.jsx switches it to the dimmed colour in one step (iOS only picks up
-   a new colour in one step anyway), and the overlay inside it fades from the old
-   colour on the backdrop's timing, so the strip, the status bar and the rest of
-   the screen dim together and clear together.
+   a new colour in one step anyway), and its ::after overlay fades from the old
+   colour (--strip-from) on the backdrop's timing (--strip-fade, --strip-fade-tr),
+   so the strip, the status bar and the rest of the screen dim and clear together.
    It sits above the sheets (it's already the dimmed colour, so the backdrop
    doesn't darken it twice). It also covers the notch where a browser draws
    under it (safe-area-inset-top, usually 0 in the home-screen app, whose
@@ -208,7 +208,12 @@ svg.lucide { vertical-align: middle; }
   height: calc(env(safe-area-inset-top) + var(--status-strip));
   background: var(--bg);
 }
-.status-strip-fade { position: absolute; inset: 0; opacity: 0; }
+.status-strip::after {
+  content: ''; position: absolute; inset: 0;
+  background: var(--strip-from, transparent);
+  opacity: var(--strip-fade, 0);
+  transition: var(--strip-fade-tr, none);
+}
 
 .tab-view {
   flex: 1; min-width: 0;
