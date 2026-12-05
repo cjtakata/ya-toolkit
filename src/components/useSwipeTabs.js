@@ -34,8 +34,15 @@ const glideCurve = y1 => `cubic-bezier(.22,${y1.toFixed(3)},.36,1)`
 const DEFAULT_CURVE = glideCurve(1)
 
 export const trackStyle = i => ({ transform: `translateX(${-i * 100}%)` })
-// inset: the pill's gap from each edge of its bar, in px (matches the bar's padding in index.css)
-export const thumbStyle = (i, n, inset = 2) => ({ width: `calc((100% - ${inset * 2}px) / ${n})`, transform: `translateX(${i * 100}%)` })
+// inset: the pill's gap from each edge of its bar, in px (matches the bar's padding in index.css).
+// grow: how many times wider the current tab is than the others (1 = all equal).
+// The pill is the current tab's width, and tab i's left edge sits i narrow tabs
+// in, so it moves i/grow of its own width per tab.
+export const thumbStyle = (i, n, inset = 2, grow = 1) => ({
+  width: `calc((100% - ${inset * 2}px) * ${grow} / ${n - 1 + grow})`,
+  transform: thumbX(i, grow),
+})
+const thumbX = (pos, grow = 1) => `translateX(${(pos * 100) / grow}%)`
 
 const clamp = (x, lo, hi) => Math.max(lo, Math.min(hi, x))
 const reducedMotion = () => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
@@ -81,7 +88,7 @@ export default function useSwipeTabs({ tabs, tab, onSwipe, enabled = true }) {
       const t = ms ? `transform ${ms}ms ${curve}` : 'none'
       const tr = track(), th = thumb()
       if (tr) { tr.style.transition = t; tr.style.transform = `translateX(${-pos * 100}%)` }
-      if (th) { th.style.transition = t; th.style.transform = `translateX(${clamp(pos, 0, n - 1) * 100}%)` }
+      if (th) { th.style.transition = t; th.style.transform = thumbX(clamp(pos, 0, n - 1), Number(th.dataset.grow) || 1) }
     }
 
     function start(e) {
