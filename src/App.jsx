@@ -146,7 +146,8 @@ function AuthenticatedApp({ user, onUserChange, onLogout }) {
       .finally(() => setCardsLoading(false))
   }, [])
 
-  // Unread @mentions of me (Home + icon badge) — see api/_lib/push.js
+  // Unread @mentions of me and new notes on my crew's guests (Home's "Needs
+  // you" + icon badge) — see api/_lib/push.js and docs/needs-you.md
   const [mentions, setMentions] = useState([])
   const loadMentions = useCallback(() => fetch('/api/notes?mentions=1')
     .then(r => (r.ok ? r.json() : []))
@@ -300,13 +301,14 @@ function AuthenticatedApp({ user, onUserChange, onLogout }) {
   const waitingCount = useMemo(() => currentCards.filter(c =>
     c.state === 'waiting' && inCrew(c, myCrew)).length, [currentCards, myCrew])
 
-  // App-icon badge: guests waiting on me (same rule the server uses in pushes).
+  // App-icon badge: guests waiting on me + unread mentions and crew notes, the
+  // same number as Home's "Needs you" (and the rule the server uses in pushes).
   useEffect(() => {
     if (cardsLoading || cardsError) return
     setIconBadge(badgeCount(currentCards, { crew: myCrew, me: currentUser }) + mentions.length)
   }, [currentCards, myCrew, currentUser, cardsLoading, cardsError, mentions])
 
-  // Opening a guest marks my mentions about them as read.
+  // Opening a guest marks my mentions and crew notes about them as read.
   useEffect(() => {
     if (!selectedId || !mentions.some(m => String(m.personId) === String(selectedId))) return
     setMentions(prev => prev.filter(m => String(m.personId) !== String(selectedId)))
@@ -413,7 +415,7 @@ function AuthenticatedApp({ user, onUserChange, onLogout }) {
             selectedId={selectedId}
             onSelect={setSelectedId}
             onSeeAll={openSearch}
-            mentions={mentions}
+            unread={mentions}
           />
         </div>
         {/* Search stays mounted so filters survive switching tabs */}

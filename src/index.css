@@ -1293,7 +1293,12 @@ a.notif-go { text-decoration: none; }
 .mention-row-body b { font-weight: var(--fw-semibold); }
 .mention-row-quote { color: var(--muted); overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
 .mention-row-time { flex-shrink: 0; font-size: var(--fs-footnote); color: var(--muted); }
-#home-mentions { margin-bottom: 18px; }
+#home-needs { margin-top: 4px; margin-bottom: 18px; }
+/* Home: "Needs you" rows share the mention row look; icon color by kind */
+.need-urgent .mention-row-icon { color: var(--red-ink); }
+.need-new .mention-row-icon { color: var(--amber-ink); }
+.need-note .mention-row-icon { color: var(--muted); }
+.needs-empty { display: flex; align-items: center; gap: 10px; color: var(--muted); }
 
 
 /* Leader notifications (admin) */
