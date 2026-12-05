@@ -1,6 +1,19 @@
 import { requireAuth, isAdmin } from './_lib/auth.js'
 import { loadLeaders } from './_lib/texting.js'
+import { timingSafeEqual } from 'node:crypto'
 import { pushReady, cleanSubscription, addDevice, removeDevice, devicesFor, pushTo, badgeContext, startLog, saveLog, readLog } from './_lib/push.js'
+import { runOverdue } from './_lib/overdue.js'
+
+export const config = { maxDuration: 60 }
+
+// Vercel Cron calls carry "Authorization: Bearer <CRON_SECRET>". Without the
+// secret set in Vercel, no request is treated as the cron.
+export function isCronRequest(req, secret = process.env.CRON_SECRET) {
+  if (!secret) return false
+  const got = Buffer.from(String(req.headers?.authorization || ''))
+  const want = Buffer.from(`Bearer ${secret}`)
+  return got.length === want.length && timingSafeEqual(got, want)
+}
 
 // GET  /api/push                                  → { enabled, publicKey, devices }
 // GET  /api/push?admin=1                          → admins: every leader's notification setup + the last 14 days' log
@@ -8,7 +21,21 @@ import { pushReady, cleanSubscription, addDevice, removeDevice, devicesFor, push
 // POST /api/push { action: 'unsubscribe', endpoint }
 // POST /api/push { action: 'test' }               → a test notification to your own devices
 // Every action only touches the signed-in leader's own devices.
+//
+// GET  /api/push from Vercel Cron (vercel.json)   → the daily overdue reminders
+//      (_lib/overdue.js). Acts only at 9 AM Pacific; ?force=1 runs it at any
+//      hour, still only with the cron secret.
 export default async function handler(req, res) {
+  if (req.method === 'GET' && isCronRequest(req)) {
+    try {
+      const result = await runOverdue({ force: req.query?.force === '1' })
+      console.log('overdue reminders:', JSON.stringify(result))
+      return res.json(result)
+    } catch (err) {
+      console.error('overdue reminders failed:', err.message)
+      return res.status(500).json({ error: 'Overdue reminders failed.' })
+    }
+  }
   const user = await requireAuth(req, res)
   if (!user) return
   res.setHeader('Cache-Control', 'private, no-store')

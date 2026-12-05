@@ -35,5 +35,15 @@
       "destination": "/people",
       "permanent": false
     }
+  ],
+  "crons": [
+    {
+      "path": "/api/push",
+      "schedule": "0 16 * * *"
+    },
+    {
+      "path": "/api/push",
+      "schedule": "0 17 * * *"
+    }
   ]
 }
