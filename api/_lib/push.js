@@ -117,7 +117,7 @@ export async function pushTo(pcoId, note) {
     return 0
   }
   // Each device gets its own badge number (its crew choice can differ):
-  // guests waiting on them + their unread mentions.
+  // guests waiting on them + their unread mentions and crew notes.
   const unread = note.badgeFor ? (await unreadMentions(pcoId)).length : 0
   const payloadFor = d => {
     const waiting = note.badgeFor ? note.badgeFor(d) : undefined
@@ -168,30 +168,63 @@ export async function badgeContext() {
   return (me, crew) => badgeCount(withCrew, { me, crew })
 }
 
-// ── Unread mentions ─────────────────────────────────────────────────────
-// mentions/<pcoId>.json: { unread: [{ noteId, personId, guest, author, quote, at }] }
-// Added when someone @mentions a leader (or their crew); cleared when that
-// leader opens the guest. Counted in the app-icon badge.
+// ── Unread mentions and crew notes ("Needs you" on Home) ────────────────
+// mentions/<pcoId>.json: { unread: [entry] }, one list per leader, two kinds:
+//   mention (kind missing on older entries):
+//     { noteId, personId, guest, author, quote, at }
+//     someone @mentioned this leader (or their crew) on a guest
+//   comment: { kind: 'comment', noteId, personId, guest, author, quote, at, count }
+//     someone left a note on a guest in this leader's crew; one entry per
+//     guest (count = notes since they last opened that guest)
+// Both clear when that leader opens the guest, and each entry counts once in
+// the app-icon badge. Crew notes left unread for COMMENT_DAYS drop off.
+// See docs/needs-you.md.
 const MAX_UNREAD = 50
+const MAX_COMMENTS = 30
+export const COMMENT_DAYS = 7
 const unreadPath = pcoId => `mentions/${pcoId}.json`
-export async function unreadMentions(pcoId) {
+const isComment = e => e.kind === 'comment'
+const fresh = (e, now) => !isComment(e) || now - Date.parse(e.at || 0) < COMMENT_DAYS * 86_400_000
+async function readUnread(pcoId) {
   if (!storeReady()) return []
   return (await kvRead(unreadPath(pcoId)))?.unread || []
+}
+// Everything unread for this leader (mentions and recent crew notes).
+export async function unreadMentions(pcoId, now = Date.now()) {
+  return (await readUnread(pcoId)).filter(e => fresh(e, now))
+}
+// Keeps up to MAX_UNREAD entries, at most MAX_COMMENTS of them crew notes.
+function capped(list) {
+  let comments = 0
+  return list.filter(e => !isComment(e) || ++comments <= MAX_COMMENTS).slice(0, MAX_UNREAD)
 }
 export async function addUnreadMention(pcoIds, entry) {
   if (!storeReady()) return
   await Promise.all([...new Set(pcoIds.map(String))].map(async id => {
-    const list = (await unreadMentions(id)).filter(m => m.noteId !== entry.noteId)
+    const list = (await readUnread(id)).filter(m => m.noteId !== entry.noteId)
     list.unshift({ ...entry, at: entry.at || new Date().toISOString() })
-    await kvWrite(unreadPath(id), { unread: list.slice(0, MAX_UNREAD) })
+    await kvWrite(unreadPath(id), { unread: capped(list) })
   }))
 }
-// Opening a guest marks every mention about them as read. → what's left
+// A note on a guest in these leaders' crew. Folds into that guest's existing
+// unread crew-note entry (count goes up, newest note shown).
+export async function addUnreadComment(pcoIds, entry, now = Date.now()) {
+  if (!storeReady()) return
+  await Promise.all([...new Set(pcoIds.map(String))].map(async id => {
+    const all = (await readUnread(id)).filter(e => fresh(e, now))
+    if (all.some(e => e.noteId === entry.noteId)) return   // already there (e.g. as a mention)
+    const prev = all.find(e => isComment(e) && String(e.personId) === String(entry.personId))
+    const list = all.filter(e => e !== prev)
+    list.unshift({ ...entry, kind: 'comment', count: prev ? (prev.count || 1) + 1 : 1, at: entry.at || new Date(now).toISOString() })
+    await kvWrite(unreadPath(id), { unread: capped(list) })
+  }))
+}
+// Opening a guest marks every mention and crew note about them as read. → what's left
 export async function markMentionsRead(pcoId, personId) {
-  const list = await unreadMentions(pcoId)
+  const list = await readUnread(pcoId)
   const left = list.filter(m => String(m.personId) !== String(personId))
   if (left.length !== list.length) await kvWrite(unreadPath(pcoId), { unread: left })
-  return left
+  return left.filter(e => fresh(e, Date.now()))
 }
 
 // ── Notification log ────────────────────────────────────────────────────

@@ -1,0 +1,51 @@
+// Home's "Needs you" block: everything that's waiting on the signed-in leader
+// right now, in one list. What's on it, for whom, and when each item clears is
+// written up in docs/needs-you.md; keep the two in step.
+//
+// Its row count is the same number as the app-icon badge: the guest cards here
+// are exactly the ones badgeCount() counts, and each unread entry (a mention,
+// or one guest's new crew notes) is one row and one badge.
+import { inCrew } from './badgeCount.js'
+import { isOverdue, overdueSince } from './overdue.js'
+
+// Order on Home: most urgent first.
+export const KIND_ORDER = ['overdue', 'mention', 'claimed', 'new', 'comment']
+
+const asc  = key => (a, b) => (a[key] || '').localeCompare(b[key] || '')
+const desc = key => (a, b) => (b[key] || '').localeCompare(a[key] || '')
+
+// cards:  open follow-up cards from /api/cards (with .person)
+// unread: /api/notes?mentions=1 entries ({ kind: 'mention' | 'comment', ... })
+// me:     the leader's full name (as written on claims); crew: Home's crew picker
+// now:    ms
+// → [{ key, kind, personId, guest, at, ...extra }] in display order
+export function needsYou({ cards = [], unread = [], me, crew = 'all', now = Date.now() }) {
+  const groups = { overdue: [], mention: [], claimed: [], new: [], comment: [] }
+
+  for (const c of cards) {
+    const mine = c.state === 'claimed' && !!me && c.claimedBy === me
+    const open = (c.state === 'waiting' && inCrew(c, crew)) || mine
+    if (!open || !c.personId) continue
+    const base = { personId: String(c.personId), guest: c.person?.name || 'A guest', cardId: c.cardId,
+      crew: c.person?.list || 'unassigned' }
+    if (isOverdue(c, now)) {
+      groups.overdue.push({ ...base, key: `overdue-${c.cardId}`, kind: 'overdue', mine, at: overdueSince(c) })
+    } else if (mine) {
+      groups.claimed.push({ ...base, key: `claimed-${c.cardId}`, kind: 'claimed', at: c.claimedAt })
+    } else {
+      groups.new.push({ ...base, key: `new-${c.cardId}`, kind: 'new', at: c.movedToStepAt || c.submittedAt })
+    }
+  }
+
+  for (const u of unread) {
+    const kind = u.kind === 'comment' ? 'comment' : 'mention'
+    groups[kind].push({ ...u, key: `${kind}-${u.noteId}`, kind, personId: String(u.personId) })
+  }
+
+  groups.overdue.sort(asc('at'))     // waiting longest first
+  groups.mention.sort(desc('at'))    // newest first
+  groups.claimed.sort(asc('at'))
+  groups.new.sort(asc('at'))
+  groups.comment.sort(desc('at'))
+  return KIND_ORDER.flatMap(k => groups[k])
+}

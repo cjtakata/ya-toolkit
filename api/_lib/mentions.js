@@ -7,8 +7,10 @@
 import { pcoFetch } from './pco.js'
 import { isLeaderPerson } from './auth.js'
 import { textingOn, clearstreamReady, inQuietHours, loadLeaders, recipients, mentionText, sendText } from './texting.js'
-import { pushReady, pushTo, badgeContext, storeReady, addUnreadMention, startLog, logLine, saveLog } from './push.js'
-import { withAdmins } from './routing.js'
+import { pushReady, pushTo, badgeContext, storeReady, addUnreadMention, addUnreadComment, startLog, logLine, saveLog } from './push.js'
+import { withAdmins, crewForAge } from './routing.js'
+import { peopleById } from './person.js'
+import { adminIds } from './auth.js'
 import { MINISTRY } from '../../ministry.config.js'
 
 export const CREWS = Object.fromEntries(MINISTRY.crews.map(c => [c.key, c.label]))
@@ -128,6 +130,34 @@ export async function recordUnreadMentions({ noteId, personId, authorId, authorN
     noteId: String(noteId), personId: String(personId), guest, author: authorName,
     quote: q.length > 140 ? q.slice(0, 137).trimEnd() + '...' : q,
   })
+}
+
+// ── Crew notes ("Needs you" on Home) ──────────────────────────────────
+// A note on a guest shows on Home for the leaders of that guest's crew, until
+// each of them opens the guest. No push and no text: it only waits on Home.
+// The guest's crew is their Crew field, else the crew for their age (as for
+// new guests); a guest with neither reaches only the admins.
+// Never the author, and never someone this note already @mentioned (they have
+// the mention). Admins see every note, as they get every other notification.
+export function crewNoteRecipients(leaders, { crew, authorId, mentioned = [], admins = adminIds() }) {
+  const to = crew ? leaders.filter(l => l.crew === crew) : []
+  const skip = new Set([String(authorId), ...mentioned.map(String)])
+  return withAdmins(leaders, to, admins).filter(l => !skip.has(l.id)).map(l => l.id)
+}
+
+// payload: { noteId, personId, authorId, authorName, quote, followup, mentioned: [pcoId] }
+export async function recordCrewNote({ noteId, personId, authorId, authorName, quote, followup, mentioned = [] }) {
+  if (!storeReady()) return []
+  const [leaders, people] = await Promise.all([loadLeaders(), peopleById([String(personId)])])
+  const p = people[String(personId)] || {}
+  const crew = p.list && p.list !== 'unassigned' ? p.list : crewForAge(Number.isInteger(p.age) ? p.age : null)
+  const ids = crewNoteRecipients(leaders, { crew, authorId, mentioned })
+  const q = String(quote || '').replace(/\s+/g, ' ').trim()
+  await addUnreadComment(ids, {
+    noteId: String(noteId), personId: String(personId), guest: p.name || 'a guest', author: authorName,
+    quote: q.length > 140 ? q.slice(0, 137).trimEnd() + '...' : q, followup: !!followup,
+  })
+  return ids
 }
 
 // Who a mention reaches for push: mentioned leaders + every leader of a

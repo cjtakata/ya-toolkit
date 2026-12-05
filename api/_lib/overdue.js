@@ -27,31 +27,19 @@ import { adminIds } from './auth.js'
 import { leadersFor, withAdmins, crewForAge, sexOf } from './routing.js'
 import { pushReady, pushTo, badgeContext, firstTime, startLog, saveLog } from './push.js'
 import { MINISTRY } from '../../ministry.config.js'
+import { OVERDUE_HOURS, overdueSince, overdueCards, howLong } from '../../src/components/overdue.js'
 
-export const OVERDUE_HOURS = 24
+// The overdue rule itself lives in src/components/overdue.js, shared with
+// Home's "Needs you" block.
+export { OVERDUE_HOURS, overdueSince, overdueCards, howLong }
+
 export const SEND_HOUR = 9   // Pacific, outside quiet hours (9 PM to 8 AM)
 const TZ = MINISTRY.texting.quietHours.timeZone
 const LABEL = Object.fromEntries(MINISTRY.crews.map(c => [c.key, c.label]))
-const HOUR = 3_600_000, DAY = 24 * HOUR
 
 export const hourThere = date =>
   Number(new Intl.DateTimeFormat('en-US', { timeZone: TZ, hour: 'numeric', hourCycle: 'h23' }).format(date))
 export const dayThere = date => date.toLocaleDateString('en-CA', { timeZone: TZ })
-
-// When this card's clock started (ISO time), or null.
-export function overdueSince(card) {
-  if (card.state === 'claimed') return card.claimedAt || card.movedToStepAt || null
-  if (card.state === 'waiting') return card.movedToStepAt || card.submittedAt || null
-  return null
-}
-
-// Open, not snoozed, and at least OVERDUE_HOURS in its step at `now` (ms).
-export function overdueCards(cards, now) {
-  return cards
-    .filter(c => (c.state === 'waiting' || c.state === 'claimed') && c.stage !== 'snoozed')
-    .map(c => ({ ...c, since: overdueSince(c) }))
-    .filter(c => c.since && now - Date.parse(c.since) >= OVERDUE_HOURS * HOUR)
-}
 
 const sameName = (a, b) => String(a || '').trim().toLowerCase().replace(/\s+/g, ' ') === String(b || '').trim().toLowerCase().replace(/\s+/g, ' ')
 
@@ -67,12 +55,6 @@ export function remindersFor(card, guest, leaders, admins = adminIds()) {
   }
   if (!to) to = leadersFor(leaders, guest.crew, { gender: guest.gender, admins })
   return { reason, to, all: withAdmins(leaders, to, admins) }
-}
-
-// "over a day" / "3 days"
-export function howLong(since, now) {
-  const days = Math.max(1, Math.floor((now - Date.parse(since)) / DAY))
-  return days === 1 ? 'over a day' : `${days} days`
 }
 
 export function overdueMessage(card, guest, reason, now) {
