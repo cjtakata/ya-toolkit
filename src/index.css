@@ -197,6 +197,8 @@ svg.lucide { vertical-align: middle; }
    open it darkens to match the sheet's dimmed backdrop (--sheet-dim, set by
    Sheet.jsx: 1 open, 0 closed, in between while it's dragged down), so the
    status bar dims with the rest of the screen and clears when the sheet closes.
+   iOS only reads the new colour after the strip's layout changes, so Sheet.jsx
+   takes it out for a frame once each fade settles.
    It sits above the sheets (it's already the dimmed colour, so the backdrop
    doesn't darken it twice). It also covers the notch where a browser draws
    under it (safe-area-inset-top, usually 0 in the home-screen app, whose
