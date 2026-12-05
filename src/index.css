@@ -63,8 +63,14 @@ body {
 html.app-shell, html.app-shell body { height: 100%; overflow: hidden; overscroll-behavior: none; }
 
 /* ── Loading / auth ────────────────────────────────────────── */
+/* Pinned to the visible screen rather than min-height: 100vh. On the home-screen
+   app the page starts below the opaque status bar, but 100vh is still the full
+   screen height, so the box overflowed and its center sat a status bar low.
+   App.jsx adds the status bar height as bottom padding there, so the logo lands
+   on the true middle of the phone (the status bar reads as part of the screen). */
 .loading-screen {
-  min-height: 100vh;
+  position: fixed;
+  inset: 0;
   display: flex;
   flex-direction: column;
   align-items: center;
