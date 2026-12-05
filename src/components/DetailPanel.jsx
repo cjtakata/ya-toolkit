@@ -309,26 +309,13 @@ export default function DetailPanel({ person, crewOptions = [], statusOptions = 
               <div className="info-item-value">{person.age ?? '—'}</div>
             </div>
             <div className="info-item">
-              <div className="info-item-label">In PCO since</div>
-              <div className="info-item-value">{person.since || '—'}</div>
+              <div className="info-item-label">Last here</div>
+              <div className="info-item-value">{(() => { const v = visitSummary(person.visits); return v ? visitDay(v.last) : '—' })()}</div>
             </div>
             <div className="info-item">
               <div className="info-item-label">Gender</div>
               <div className="info-item-value">{person.gender || '—'}</div>
             </div>
-            {(() => {
-              const v = visitSummary(person.visits)
-              return <>
-                <div className="info-item">
-                  <div className="info-item-label">Check-ins</div>
-                  <div className="info-item-value">{v ? v.count : person.visits ? 'None yet' : '—'}</div>
-                </div>
-                <div className="info-item">
-                  <div className="info-item-label">Last here</div>
-                  <div className="info-item-value">{v ? visitDay(v.last) : '—'}</div>
-                </div>
-              </>
-            })()}
           </div>
         </div>
 
