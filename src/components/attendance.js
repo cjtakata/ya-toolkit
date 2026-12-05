@@ -24,6 +24,25 @@ export function visitSummary(visits = []) {
   return { count: visits.length, last: visits[0] }
 }
 
+// People page "Last seen" filter: how far back their most recent check-in
+// (kiosk or connection card, plus PCO Last Seen) may be. days counts back
+// from today, Pacific: "Last 30 days" = a check-in today or up to 30 days ago.
+export const LAST_SEEN_OPTIONS = [
+  { key: 'all', label: 'Any time' },
+  { key: '30',  label: 'Last 30 days', days: 30 },
+  { key: '60',  label: 'Last 2 months', days: 60 },
+  { key: '90',  label: 'Last 3 months', days: 90 },
+]
+
+export function seenWithin(person, key = 'all', today = todayThere()) {
+  if (key === 'all') return true
+  const last = person?.visits?.[0]
+  const opt = LAST_SEEN_OPTIONS.find(o => o.key === key)
+  if (!opt?.days) return true
+  if (!last) return false
+  return daysBetween(last, today) <= opt.days
+}
+
 // The last `weeks` weeks (newest first): unique people checked in, by crew.
 export function weekly(people, weeks = 8, today = todayThere()) {
   const thisWeek = weekOf(today)

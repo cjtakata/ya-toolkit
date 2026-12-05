@@ -4,6 +4,7 @@ import { Search, SlidersHorizontal, X, Check } from 'lucide-react'
 import PersonRow from './PersonRow.jsx'
 import Sheet from './Sheet.jsx'
 import { CREW_OPTIONS, CREW_LABEL } from './listMeta.js'
+import { LAST_SEEN_OPTIONS, seenWithin, todayThere } from './attendance.js'
 import { MINISTRY } from '../../ministry.config.js'
 
 const CARD_OPTIONS = [
@@ -44,6 +45,7 @@ export default memo(function PeopleList({
   const [gender, setGender]     = useState('all')
   const [cardF, setCardF]       = useState('all')   // connection-card filter
   const [status, setStatus]     = useState('all')
+  const [seen, setSeen]         = useState('all')   // last check-in window
   const [search, setSearch]     = useState('')
   const [sort, setSort]         = useState('name')
   const [filtersOpen, setFiltersOpen] = useState(false)
@@ -61,7 +63,7 @@ export default memo(function PeopleList({
     if (!preset) return
     const cf = ['any', 'waiting', 'claimed', 'contacted'].includes(preset.card) ? preset.card : 'all'
     const crew = preset.crew && (preset.crew === 'all' || CREW_LABEL[preset.crew]) ? preset.crew : (myCrew || 'all')
-    setList(crew); setCardF(cf); setStatus(preset.status || 'all'); setGender('all'); setSearch('')
+    setList(crew); setCardF(cf); setStatus(preset.status || 'all'); setGender('all'); setSeen('all'); setSearch('')
   }, [preset]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // Archived people stay out of sight unless the YA Status filter asks for them
@@ -78,6 +80,7 @@ export default memo(function PeopleList({
   }, [people, current, status])
 
   const visible = useMemo(() => {
+    const today = todayThere()
     let rows = people.filter(p => {
       if (list !== 'all' && p.list !== list) return false
       if (gender !== 'all' && (p.gender || '').toLowerCase() !== gender) return false
@@ -86,6 +89,7 @@ export default memo(function PeopleList({
       if (['waiting', 'claimed', 'contacted'].includes(cardF) && c?.state !== cardF) return false
       if (status === 'all' && isArchived(p)) return false
       if (status !== 'all' && p.status !== status) return false
+      if (!seenWithin(p, seen, today)) return false
       if (search && !p.name.toLowerCase().includes(search.toLowerCase())) return false
       return true
     })
@@ -93,18 +97,19 @@ export default memo(function PeopleList({
     if (sort === 'card') rows = [...rows].sort((a, b) =>
       (cardsByPerson[b.id]?.submittedAt || '').localeCompare(cardsByPerson[a.id]?.submittedAt || '') || a.name.localeCompare(b.name))
     return rows
-  }, [people, list, gender, cardF, status, search, sort, cardsByPerson])
+  }, [people, list, gender, cardF, status, seen, search, sort, cardsByPerson])
 
   // Active filters (crew counts as active only when it differs from "All crews")
   const activeChips = [
     list !== 'all'    && { key: 'crew',   label: CREW_LABEL[list] || list, clear: () => setList('all') },
     cardF !== 'all'   && { key: 'card',   label: CARD_OPTIONS.find(o => o.key === cardF)?.label, clear: () => setCardF('all') },
     status !== 'all'  && { key: 'status', label: status, clear: () => setStatus('all') },
+    seen !== 'all'    && { key: 'seen',   label: `Checked in ${LAST_SEEN_OPTIONS.find(o => o.key === seen)?.label.toLowerCase()}`, clear: () => setSeen('all') },
     gender !== 'all'  && { key: 'gender', label: GENDER_OPTIONS.find(o => o.key === gender)?.label, clear: () => setGender('all') },
     sort !== 'name'   && { key: 'sort',   label: 'Newest card first', clear: () => setSort('name') },
   ].filter(Boolean)
   const activeCount = activeChips.filter(c => c.key !== 'sort').length
-  function resetFilters() { setList('all'); setCardF('all'); setStatus('all'); setGender('all'); setSort('name') }
+  function resetFilters() { setList('all'); setCardF('all'); setStatus('all'); setSeen('all'); setGender('all'); setSort('name') }
 
   return (
     <div className="people-pane">
@@ -148,6 +153,7 @@ export default memo(function PeopleList({
             <Choices label="YA Status" value={status} onChange={setStatus}
               options={[{ key: 'all', label: 'Current' }, ...statusOptions.map(v => ({ key: v, label: v }))]} />
           )}
+          <Choices label="Last checked in" value={seen} onChange={setSeen} options={LAST_SEEN_OPTIONS} />
           <Choices label="Gender" value={gender} onChange={setGender} options={GENDER_OPTIONS} />
           <Choices label="Sort by" value={sort} onChange={setSort} options={SORT_OPTIONS} />
           <div className="filter-actions">
