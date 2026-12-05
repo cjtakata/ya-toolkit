@@ -125,7 +125,7 @@ function Done({ title, text }) {
 function NotifyStep({ n }) {
   return (
     <Step n={n} icon={<Bell size={20} />} title="Turn on notifications">
-      In the app, tap <b>your photo</b> (top right), then under <b>Notifications</b> tap <b>Turn on notifications</b> and
+      In the app, tap <b>Profile</b> at the bottom, then under <b>Notifications</b> tap <b>Turn on notifications</b> and
       choose <b>Allow</b>. Tap <b>Send a test</b> to check it works. This is how you'll hear about new guests and @mentions.
     </Step>
   )

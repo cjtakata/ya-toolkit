@@ -2,7 +2,7 @@ import { useState, useEffect, useMemo, useCallback, useRef } from 'react'
 import LoginScreen from './components/LoginScreen.jsx'
 import PeopleList from './components/PeopleList.jsx'
 import DetailPanel from './components/DetailPanel.jsx'
-import AppTopBar from './components/AppTopBar.jsx'
+import TabBar, { NAV_TABS } from './components/TabBar.jsx'
 import useSwipeTabs, { trackStyle } from './components/useSwipeTabs.js'
 import Sheet from './components/Sheet.jsx'
 import { LIST_META } from './components/listMeta.js'
@@ -67,9 +67,12 @@ function SignedInGate() {
   return <AuthenticatedApp user={user} onUserChange={u => setUser(prev => ({ ...prev, ...u }))} onLogout={() => setUser(null)} />
 }
 
-// URL hash routes: #/home · #/search · #/profile (Profile sheet over Home) · #/help (the guide)
+// URL hash routes: #/home · #/search · #/profile (the three tabs) · #/help (the guide)
+// · #/team #/crews #/notifs #/attendance (sheets over Profile, admins)
 // · #/person/<id> (over the current tab). /help redirects to #/help (vercel.json).
-const TABS = ['home', 'search']
+const TABS = NAV_TABS.map(t => t.key)
+// Sheets that open from the Profile tab; opened from a link, they open over it.
+const PROFILE_SHEETS = ['help', 'team', 'crews', 'notifs', 'attendance']
 function parseHashId() {
   const m = window.location.hash.match(/^#\/person\/(.+)$/)
   return m ? m[1] : null
@@ -97,9 +100,10 @@ function AuthenticatedApp({ user, onUserChange, onLogout }) {
   const [preset, setPreset]           = useState(readUrlPreset)
   const [tab, setTab]                 = useState(() => {
     const t = parseHashTab()
-    return TABS.includes(t) ? t : (readUrlPreset() ? 'search' : 'home')   // #/profile, #/help, #/team and #/crews open over Home
+    if (TABS.includes(t)) return t
+    if (PROFILE_SHEETS.includes(t)) return 'profile'
+    return readUrlPreset() ? 'search' : 'home'
   })
-  const [profileOpen, setProfileOpen] = useState(() => parseHashTab() === 'profile')
   const [helpOpen, setHelpOpen]       = useState(() => parseHashTab() === 'help')
   const [teamOpen, setTeamOpen]       = useState(() => parseHashTab() === 'team')
   const [crewsOpen, setCrewsOpen]     = useState(() => parseHashTab() === 'crews')
@@ -226,19 +230,18 @@ function AuthenticatedApp({ user, onUserChange, onLogout }) {
   // it); switching tabs just replaces the hash. Query-string filters are dropped
   // once applied so a reload doesn't re-apply them.
   useEffect(() => {
-    const newHash = selectedId ? `#/person/${selectedId}` : helpOpen ? '#/help' : teamOpen ? '#/team' : crewsOpen ? '#/crews' : notifsOpen ? '#/notifs' : attOpen ? '#/attendance' : profileOpen ? '#/profile' : `#/${tab}`
+    const newHash = selectedId ? `#/person/${selectedId}` : helpOpen ? '#/help' : teamOpen ? '#/team' : crewsOpen ? '#/crews' : notifsOpen ? '#/notifs' : attOpen ? '#/attendance' : `#/${tab}`
     if (window.location.hash === newHash && !window.location.search) return
     const url = window.location.pathname + newHash
     if (selectedId && parseHashId() !== selectedId) history.pushState(null, '', url)
     else history.replaceState(null, '', url)
-  }, [selectedId, tab, profileOpen, helpOpen, teamOpen, crewsOpen, notifsOpen, attOpen])
+  }, [selectedId, tab, helpOpen, teamOpen, crewsOpen, notifsOpen, attOpen])
 
   // Handle browser back/forward
   useEffect(() => {
     function onPop() {
       setSelectedId(parseHashId())
       const t = parseHashTab()
-      setProfileOpen(t === 'profile')
       setHelpOpen(t === 'help')
       setTeamOpen(t === 'team')
       setCrewsOpen(t === 'crews')
@@ -256,9 +259,9 @@ function AuthenticatedApp({ user, onUserChange, onLogout }) {
     setTab(t)
   }
 
-  // Swipe left/right on the page body to move between Home and People, in the
-  // same order as the top-bar switcher. Both pages stay drawn side by side, so
-  // swipes and taps slide straight to a page that's already there.
+  // Swipe left/right on the page body to move between Home, People and Profile,
+  // in the same order as the bottom tab bar. The pages stay drawn side by side,
+  // so swipes and taps slide straight to a page that's already there.
   const swipeRef = useSwipeTabs({ tabs: TABS, tab, enabled: !loading, onSwipe: changeTab })
   const tabViewProps = t => ({
     className: 'tab-view',
@@ -382,17 +385,13 @@ function AuthenticatedApp({ user, onUserChange, onLogout }) {
     onCardAction: handleCardAction,
     isAdmin:      !!user.isAdmin,
     readOnly:     !!user.viewOnly,
-    backLabel:    tab === 'home' ? 'Home' : 'People',
+    backLabel:    NAV_TABS.find(t => t.key === tab)?.label || 'Home',
     onClose:      () => setSelectedId(null),
     onSave:       handleSave,
   })
 
   return (
     <div className="app-screen">
-      <AppTopBar
-        tab={tab} onChange={changeTab} user={user} badge={waitingCount}
-        onOpenProfile={() => setProfileOpen(true)}
-      />
       {user.viewOnly && (
         <div className="viewonly-bar" role="note"><Eye size={14} /> View-only access: you can look around, leave notes and @mention leaders, but other changes are turned off.</div>
       )}
@@ -433,23 +432,30 @@ function AuthenticatedApp({ user, onUserChange, onLogout }) {
             onPullRefresh={refreshAll}
           />
         </div>
+        <div {...tabViewProps('profile')}>
+          <div className="home-scroll">
+            <div className="home-inner">
+              <header className="section-head"><h1 className="section-title">Profile</h1></header>
+              <ProfileTab onOpenHelp={() => setHelpOpen(true)}
+                onOpenTeam={user.isAdmin ? () => setTeamOpen(true) : null}
+                onOpenCrews={user.isAdmin ? () => setCrewsOpen(true) : null}
+                onOpenNotifs={user.isAdmin ? () => setNotifsOpen(true) : null}
+                onOpenAttendance={user.isAdmin ? () => setAttOpen(true) : null}
+                user={user} myCrew={myCrew} onChooseCrew={chooseCrew} onLogout={handleLogout}
+                onSaveMessage={textMessage => saveProfile({ textMessage })} onSaveProfile={saveProfile} />
+            </div>
+          </div>
+        </div>
         </div>
         </div>
         {!isPhone && <DetailPanel {...detailProps(selectedPerson)} />}
       </div>
+      <TabBar tab={tab} onChange={changeTab} user={user} badge={waitingCount} />
       {isPhone && (
         <Sheet open={!!selectedPerson} tall onClose={() => setSelectedId(null)}>
           <DetailPanel variant="sheet" {...detailProps(sheetPerson)} />
         </Sheet>
       )}
-      <Sheet open={profileOpen} title="Profile" showTitle={false} onClose={() => setProfileOpen(false)}>
-        <ProfileTab onOpenHelp={() => { setProfileOpen(false); setHelpOpen(true) }}
-          onOpenTeam={user.isAdmin ? () => { setProfileOpen(false); setTeamOpen(true) } : null}
-          onOpenCrews={user.isAdmin ? () => { setProfileOpen(false); setCrewsOpen(true) } : null}
-          onOpenNotifs={user.isAdmin ? () => { setProfileOpen(false); setNotifsOpen(true) } : null}
-          onOpenAttendance={user.isAdmin ? () => { setProfileOpen(false); setAttOpen(true) } : null} user={user} myCrew={myCrew} onChooseCrew={chooseCrew} onLogout={handleLogout}
-          onSaveMessage={textMessage => saveProfile({ textMessage })} onSaveProfile={saveProfile} />
-      </Sheet>
       <Sheet open={helpOpen} title="How it works" tall onClose={() => setHelpOpen(false)}>
         <HelpGuide isAdmin={!!user.isAdmin} />
       </Sheet>
