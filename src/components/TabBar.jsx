@@ -2,9 +2,12 @@ import { House, Users } from 'lucide-react'
 import { initialsOf } from './Avatar.jsx'
 import { thumbStyle } from './useSwipeTabs.js'
 
-// Bottom tab bar: Home · People · Profile. Leaders open the installed app from
-// push notifications, so the bottom of the screen is ours. In Safari the page
-// sits above Safari's own toolbar, and the bar pads for the home indicator.
+// Floating tab bar: Home · People · Profile, a pill that floats just above the
+// bottom of the screen with the pages scrolling under it. Leaders open the
+// installed app from push notifications, so the bottom of the screen is ours.
+// It lives inside the swipe pager (App.jsx), so on wide screens it centres over
+// the list, not the person panel. Pages leave --tabbar-clear at their end so
+// the last item scrolls clear of it (index.css).
 //
 // The order here is the order of the pages in App.jsx's swipe track. To add a
 // tab, add an entry and a matching page in App.jsx (TABS and a tab-view).
@@ -28,7 +31,7 @@ export default function TabBar({ tab, onChange, user, badge = 0 }) {
   return (
     <nav className="tabbar" aria-label="Sections">
       <div className="tabbar-row" role="tablist">
-        <span className="tabbar-thumb" data-tab-thumb aria-hidden="true" style={thumbStyle(index, NAV_TABS.length)} />
+        <span className="tabbar-thumb" data-tab-thumb aria-hidden="true" style={thumbStyle(index, NAV_TABS.length, 4)} />
         {NAV_TABS.map(({ key, label, Icon, avatar }) => {
           const on = tab === key
           return (
