@@ -9,6 +9,9 @@ import { thumbStyle } from './useSwipeTabs.js'
 // the list, not the person panel. Pages leave --tabbar-clear at their end so
 // the last item scrolls clear of it (index.css).
 //
+// Like Forma's tab bar, the tab you're on opens wider into the pill with its
+// name beside the icon; the others show only their icon.
+//
 // The order here is the order of the pages in App.jsx's swipe track. To add a
 // tab, add an entry and a matching page in App.jsx (TABS and a tab-view).
 //
@@ -23,6 +26,9 @@ export const NAV_TABS = [
   { key: 'profile', label: 'Profile', avatar: true },
 ]
 
+// How many times wider the current tab is than the others (Forma's dock uses 2.2)
+const GROW = 2.2
+
 export default function TabBar({ tab, onChange, user, badge = 0 }) {
   const name     = user.global_name || user.username || '?'
   const initials = initialsOf(name)
@@ -31,11 +37,12 @@ export default function TabBar({ tab, onChange, user, badge = 0 }) {
   return (
     <nav className="tabbar" aria-label="Sections">
       <div className="tabbar-row" role="tablist">
-        <span className="tabbar-thumb" data-tab-thumb aria-hidden="true" style={thumbStyle(index, NAV_TABS.length, 4)} />
+        <span className="tabbar-thumb" data-tab-thumb data-grow={GROW} aria-hidden="true" style={thumbStyle(index, NAV_TABS.length, 4, GROW)} />
         {NAV_TABS.map(({ key, label, Icon, avatar }) => {
           const on = tab === key
           return (
-            <button key={key} role="tab" aria-selected={on}
+            <button key={key} role="tab" aria-selected={on} aria-label={label}
+              style={{ flexGrow: on ? GROW : 1 }}
               className={`tabbar-btn${on ? ' active' : ''}`} onClick={() => onChange(key)}>
               <span className="tabbar-icon">
                 {avatar
@@ -43,7 +50,7 @@ export default function TabBar({ tab, onChange, user, badge = 0 }) {
                   : <Icon size={22} strokeWidth={on ? 2.4 : 2} />}
                 {key === 'home' && badge > 0 && <span className="tabbar-badge">{badge > 99 ? '99+' : badge}</span>}
               </span>
-              <span className="tabbar-label">{label}</span>
+              <span className="tabbar-label" aria-hidden="true">{label}</span>
             </button>
           )
         })}
