@@ -183,26 +183,35 @@ svg.lucide { vertical-align: middle; }
 .app-screen {
   display: flex;
   flex-direction: column;
+  /* room for the status strip, which is fixed above it (below) */
+  padding-top: calc(env(safe-area-inset-top) + var(--status-strip));
   /* Pin to the screen's edges instead of height: 100vh/100%. On iPhone, a
      home-screen web app with a translucent status bar reports 100%/100vh as
      shorter than the real screen, leaving a dead strip under the lists. */
   position: fixed;
   inset: 0;
 }
-/* A thin, solid strip pinned to the top of the app, the colour of the page.
+/* A thin, solid strip pinned to the top of the screen, the colour of the page.
    iOS 26 tints the status bar from whatever pinned, opaque, full-width bar sits
-   at the top of the screen. With no top bar there was nothing there, so after a
-   sheet's dimmed backdrop covered the top, the status bar kept that grey tint
-   once the sheet closed. This strip gives iOS the page colour to go back to.
-   It also covers the notch where a browser draws under it (safe-area-inset-top,
-   usually 0 in the home-screen app, whose status bar is its own strip). Pages
-   start STRIP px less from the top to make up for it. Keep it solid, no blur. */
-:root { --status-strip: 8px; }
+   at the top of the screen, so this strip is what sets it. While a sheet is
+   open it darkens to match the sheet's dimmed backdrop (--sheet-dim, set by
+   Sheet.jsx: 1 open, 0 closed, in between while it's dragged down), so the
+   status bar dims with the rest of the screen and clears when the sheet closes.
+   iOS only reads the new colour after the strip's layout changes, so Sheet.jsx
+   takes it out for a frame once each fade settles.
+   It sits above the sheets (it's already the dimmed colour, so the backdrop
+   doesn't darken it twice). It also covers the notch where a browser draws
+   under it (safe-area-inset-top, usually 0 in the home-screen app, whose
+   status bar is its own strip). Keep it solid, no blur. */
+:root { --status-strip: 8px; --sheet-dim: 0; }
 .status-strip {
-  flex-shrink: 0; position: sticky; top: 0; left: 0; right: 0; width: 100%; z-index: 150;
+  position: fixed; top: 0; left: 0; right: 0; z-index: 310; pointer-events: none;
   height: calc(env(safe-area-inset-top) + var(--status-strip));
-  background: var(--bg); pointer-events: none;
+  /* the page colour under the backdrop's rgba(0,0,0,.35), scaled by --sheet-dim */
+  background: color-mix(in srgb, var(--bg), #000 calc(var(--sheet-dim) * 35%));
+  transition: background-color .42s cubic-bezier(.65,0,.35,1);   /* the backdrop's fade */
 }
+html.sheet-dragging .status-strip { transition: none; }
 
 .tab-view {
   flex: 1; min-width: 0;

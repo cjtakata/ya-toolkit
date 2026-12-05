@@ -17,6 +17,41 @@ const CLOSE_DISTANCE = 0.35   // drag at least 35% of the sheet's height…
 const FLICK_SPEED    = 0.9    // …or flick at least this fast (px per ms)…
 const FLICK_MIN      = 70     // …and at least this far, so a small bump never closes it
 
+// The status bar dims with the backdrop: --sheet-dim drives the status strip's
+// colour (index.css). 1 while any sheet is open, 0 once none is, and in between
+// while a sheet is dragged down. Counted, so one sheet closing over another
+// doesn't clear it early.
+//
+// iOS tints the status bar itself (around the Dynamic Island) from the strip's
+// colour, but only reads it again when the top of the page changes layout, not
+// when the colour fades. So once the fade settles (open or closed, not mid-drag)
+// the strip is taken out for a frame and put back, which makes iOS read the new
+// colour, and theme-color is set to match.
+const PAGE_TOP   = '#f8f9fb'   // --bg
+const DIMMED_TOP = '#a1a2a3'   // --bg under the backdrop's rgba(0,0,0,.35)
+const FADE_MS    = 460         // the backdrop's .42s fade, plus a little
+let openSheets = 0
+let refreshTimer = 0
+let lastTop = PAGE_TOP
+const refreshStatusBar = f => {
+  const color = f ? DIMMED_TOP : PAGE_TOP
+  if (color === lastTop) return
+  lastTop = color
+  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', color)
+  const strip = document.querySelector('.status-strip')
+  if (!strip) return
+  strip.style.display = 'none'
+  void strip.offsetHeight   // make the browser lay out without it
+  requestAnimationFrame(() => requestAnimationFrame(() => { strip.style.display = '' }))
+}
+const setTopDim = (f, dragging = false) => {
+  const html = document.documentElement
+  html.style.setProperty('--sheet-dim', String(f))
+  html.classList.toggle('sheet-dragging', dragging)
+  clearTimeout(refreshTimer)
+  if (!dragging && (f === 0 || f === 1)) refreshTimer = setTimeout(() => refreshStatusBar(f), FADE_MS)
+}
+
 export default function Sheet({ open, title = null, showTitle = true, tall = false, onClose, children }) {
   const [mounted, setMounted] = useState(open)
   const [shown, setShown]     = useState(false)
@@ -47,6 +82,18 @@ export default function Sheet({ open, title = null, showTitle = true, tall = fal
 
   useEffect(() => { if (open && bodyRef.current) bodyRef.current.scrollTop = 0 }, [open])
 
+  // Dim the top with the backdrop while shown; every way of closing (Done, a tap
+  // outside, a swipe down, Escape, going to another page, unmounting) ends here.
+  useEffect(() => {
+    if (!shown) return
+    openSheets++
+    setTopDim(1)
+    return () => {
+      openSheets = Math.max(0, openSheets - 1)
+      setTopDim(openSheets ? 1 : 0)
+    }
+  }, [shown])
+
   // ── Drag to dismiss, from the handle area only ────────────────────
   useEffect(() => {
     const sheet = sheetRef.current
@@ -61,10 +108,12 @@ export default function Sheet({ open, title = null, showTitle = true, tall = fal
       sheet.style.transition = animate ? '' : 'none'
       sheet.style.transform  = y > 0 ? `translateY(${y}px)` : ''
       const back = backRef.current
+      const dim = y > 0 ? Math.max(0, 1 - y / (sheet.offsetHeight || 1)) : 1
       if (back) {
         back.style.transition = animate ? '' : 'none'
-        back.style.opacity = y > 0 ? String(Math.max(0, 1 - y / (sheet.offsetHeight || 1))) : ''
+        back.style.opacity = y > 0 ? String(dim) : ''
       }
+      setTopDim(dim, !animate)   // the status bar follows the finger too
     }
 
     function start(y, target) {
