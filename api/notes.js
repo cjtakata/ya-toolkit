@@ -2,7 +2,8 @@ import { requireAuth } from './_lib/auth.js'
 import { pcoFetch, FIELD } from './_lib/pco.js'
 import { personHistory } from './_lib/cards.js'
 import { visitEvents } from './_lib/visits.js'
-import { checkMentions, notifyMentions, recordUnreadMentions } from './_lib/mentions.js'
+import { checkMentions, notifyMentions, recordUnreadMentions, recordCrewNote, pushRecipients } from './_lib/mentions.js'
+import { loadLeaders } from './_lib/texting.js'
 import { storeReady, kvRead, kvWrite, unreadMentions, markMentionsRead } from './_lib/push.js'
 import { MINISTRY } from '../ministry.config.js'
 
@@ -51,8 +52,9 @@ export default async function handler(req, res) {
   try {
     const catId = await getYANoteCategoryId()
 
-    // ── My unread mentions (Home + icon badge) ────────────────
-    // GET /api/notes?mentions=1 → [{ noteId, personId, guest, author, quote, at }]
+    // ── My unread mentions and crew notes (Home + icon badge) ─
+    // GET /api/notes?mentions=1 → [{ kind?, noteId, personId, guest, author, quote, at, count? }]
+    //   mentions (no kind) and crew notes (kind: 'comment'); see docs/needs-you.md
     if (req.method === 'GET' && req.query?.mentions) {
       res.setHeader('Cache-Control', 'private, no-store')
       return res.json(await unreadMentions(String(user.id)))
@@ -176,6 +178,18 @@ export default async function handler(req, res) {
         const r = await notifyMentions(mention)
         notified = { ...r, leaders: tagged.leaders.map(l => l.name), crews: tagged.crews.map(c => c.label) }
       }
+
+      // The guest's crew sees the note under "Needs you" on Home (no push or
+      // text). Leaders this note @mentioned already have it as a mention.
+      const mentioned = tagged.leaders.length || tagged.crews.length
+        ? await loadLeaders().then(ls => pushRecipients(ls, {
+            leaderIds: tagged.leaders.map(l => l.id), crews: tagged.crews.map(c => c.key), authorId: String(user.id) }))
+            .catch(() => tagged.leaders.map(l => l.id))
+        : []
+      await recordCrewNote({
+        noteId: n.id, personId: String(personId), authorId: String(user.id), authorName: author,
+        quote: text, followup: !!followup, mentioned,
+      }).catch(err => console.error('crew note failed:', err.message))
 
       return res.json({
         id:        n.id,

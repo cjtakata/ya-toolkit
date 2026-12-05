@@ -1,11 +1,13 @@
 import usePullToRefresh from './usePullToRefresh.jsx'
 import { useMemo, useState } from 'react'
-import { UserRoundSearch, Hand, Clock, MessageCircleHeart, PartyPopper, RefreshCw, AtSign } from 'lucide-react'
+import { UserRoundSearch, Hand, Clock, MessageCircleHeart, PartyPopper, RefreshCw, AtSign, AlarmClock, MessageSquareText, CheckCheck } from 'lucide-react'
 import CardRow from './CardRow.jsx'
 import InstallBanner from './InstallBanner.jsx'
 import { inCrew } from './badgeCount.js'
 import { timeAgo } from './cardMeta.js'
 import { CREW_LABEL } from './listMeta.js'
+import { needsYou } from './needsYou.js'
+import { howLong } from './overdue.js'
 
 const PREVIEW = 6
 
@@ -24,10 +26,15 @@ const byNewest = key => (a, b) => (b[key] || '').localeCompare(a[key] || '')
 //   Who filled out a card → who claimed them → have they been texted?
 export default function HomeTab({
   greetName, cards, cardsError, cardsLoading, onRefresh, myCrew = 'all', currentUser,
-  selectedId, onSelect, onSeeAll, onClaim, busyCard, onPullRefresh, mentions = [],
+  selectedId, onSelect, onSeeAll, onClaim, busyCard, onPullRefresh, unread = [],
 }) {
   const ptr = usePullToRefresh(onPullRefresh)
   const [showAllDone, setShowAllDone] = useState(false)
+  const [showAllNeeds, setShowAllNeeds] = useState(false)
+
+  // "Needs you": what's waiting on this leader right now (docs/needs-you.md)
+  const needs = useMemo(() => needsYou({ cards, unread, me: currentUser, crew: myCrew }),
+    [cards, unread, currentUser, myCrew])
 
   // What Home shows for the chosen crew: that crew's guests, plus guests with no
   // crew yet (otherwise nobody's Home shows them), plus anyone this leader claimed
@@ -65,26 +72,33 @@ export default function HomeTab({
 
         <InstallBanner />
 
-        {mentions.length > 0 && (
-          <section className="home-section" id="home-mentions">
-            <div className="home-section-head"><h2>Mentioned you · {mentions.length}</h2></div>
-            <ul className="mention-list">
-              {mentions.map(m => (
-                <li key={m.noteId}>
-                  <button className="mention-row" onClick={() => onSelect(m.personId)}>
-                    <AtSign size={16} className="mention-row-icon" />
-                    <span className="mention-row-body">
-                      <span><b>{(m.author || 'Someone').split(' ')[0]}</b> mentioned you on <b>{m.guest}</b></span>
-                      {m.quote && <span className="mention-row-quote">“{m.quote}”</span>}
-                    </span>
-                    <span className="mention-row-time">{timeAgo(m.at)}</span>
-                  </button>
+        <section className="home-section" id="home-needs">
+          <div className="home-section-head">
+            <h2>Needs you{needs.length ? ` · ${needs.length}` : ''}</h2>
+            {needs.length > PREVIEW && (
+              <button className="home-link" onClick={() => setShowAllNeeds(v => !v)}>
+                {showAllNeeds ? 'Show less' : `Show all ${needs.length}`}
+              </button>
+            )}
+          </div>
+          {needs.length === 0 ? (
+            <div className="home-empty home-empty-quiet needs-empty">
+              {cardsLoading && !cards.length
+                ? <div><span>Checking what needs you…</span></div>
+                : cardsError
+                ? <div><span>Couldn't check connection cards right now.</span></div>
+                : <><CheckCheck size={18} /><div><span>You're all caught up.</span></div></>}
+            </div>
+          ) : (
+            <ul className="mention-list needs-list">
+              {(showAllNeeds ? needs : needs.slice(0, PREVIEW)).map(item => (
+                <li key={item.key}>
+                  <NeedRow item={item} onOpen={() => onSelect(item.personId)} />
                 </li>
               ))}
             </ul>
-          </section>
-        )}
-
+          )}
+        </section>
 
         <div className="stat-grid">
           <button className="stat stat-amber" onClick={() => jump('home-waiting')}>
@@ -178,5 +192,50 @@ export default function HomeTab({
         </section>
       </div>
     </div>
+  )
+}
+
+const firstName = name => (name || 'Someone').split(' ')[0]
+
+// One row of "Needs you". Tapping it opens the guest.
+function NeedRow({ item, onOpen }) {
+  const now = Date.now()
+  const crew = CREW_LABEL[item.crew] || 'Needs a crew'
+  let Icon = AtSign, tone = '', text, sub = null, time = timeAgo(item.at)
+  if (item.kind === 'overdue') {
+    Icon = AlarmClock; tone = 'need-urgent'; time = null
+    text = item.mine
+      ? <>Follow up with <b>{item.guest}</b></>
+      : <><b>{item.guest}</b> still needs a leader</>
+    sub = item.mine
+      ? `You claimed them ${howLong(item.at, now)} ago and haven't texted yet`
+      : `${crew} · waiting ${howLong(item.at, now)} for a claim`
+  } else if (item.kind === 'mention') {
+    text = <><b>{firstName(item.author)}</b> mentioned you on <b>{item.guest}</b></>
+    sub = item.quote ? `“${item.quote}”` : null
+  } else if (item.kind === 'claimed') {
+    Icon = Hand
+    text = <>Text <b>{item.guest}</b></>
+    sub = "You claimed them. Text them, or release them so another leader can."
+  } else if (item.kind === 'new') {
+    Icon = UserRoundSearch; tone = 'need-new'
+    text = <><b>{item.guest}</b> filled out a card</>
+    sub = `${crew} · not claimed yet`
+  } else {
+    Icon = MessageSquareText; tone = 'need-note'
+    text = item.count > 1
+      ? <>{item.count} new notes on <b>{item.guest}</b></>
+      : <><b>{firstName(item.author)}</b> left a note on <b>{item.guest}</b></>
+    sub = item.quote ? `${item.count > 1 ? `${firstName(item.author)}: ` : ''}“${item.quote}”` : null
+  }
+  return (
+    <button className={`mention-row ${tone}`} onClick={onOpen}>
+      <Icon size={16} className="mention-row-icon" />
+      <span className="mention-row-body">
+        <span>{text}</span>
+        {sub && <span className="mention-row-quote">{sub}</span>}
+      </span>
+      {time && <span className="mention-row-time">{time}</span>}
+    </button>
   )
 }

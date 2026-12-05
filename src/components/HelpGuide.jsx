@@ -84,6 +84,7 @@ const MentionShot = () => (
   </Shot>
 )
 const HOME_ROWS = [
+  ['Needs you', 'Everything waiting on you right now: overdue guests, @mentions, guests you claimed, new cards in your crew, and new notes on your crew’s guests', 'Tap a row to open the guest. Mentions and notes clear once you open them; cards clear once they’re claimed or texted'],
   ['Not claimed', 'New connection cards no leader has taken yet', 'Claim the ones in your crew'],
   ['Yours to text', "Guests you claimed but haven't marked as texted", 'Text them, then confirm in the app'],
   ['Claimed by others', "Guests another leader claimed and hasn't texted yet", "Nothing, unless they've waited a while. Nudge them with an @mention"],
