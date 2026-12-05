@@ -21,9 +21,18 @@ import { INSTALL_PATH, isStandalone } from './components/install.js'
 import { badgeCount } from './components/badgeCount.js'
 import { setIconBadge, syncDeviceCrew } from './components/pushClient.js'
 
+// On the home-screen app the page starts below iOS's opaque status bar, which is
+// tinted the page color and so looks like part of the screen. Padding the bottom
+// by that height centers the logo on the whole phone, not just the page under it.
+function statusBarOffset() {
+  if (!isStandalone()) return 0
+  const gap = window.screen.height - window.innerHeight
+  return gap > 0 && gap < 80 ? gap : 0   // portrait status bar only; ignore anything odd
+}
+
 function LoadingScreen({ label, progress }) {
   return (
-    <div className="loading-screen">
+    <div className="loading-screen" style={{ paddingBottom: statusBarOffset() }}>
       <div className="loading-logo">
         <img src="/ya.svg" alt="YA Toolkit" />
       </div>
