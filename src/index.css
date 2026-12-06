@@ -234,7 +234,7 @@ svg.lucide { vertical-align: middle; }
 }
 .tabbar {
   position: absolute; left: 0; right: 0; bottom: var(--tabbar-gap); z-index: 150;
-  display: flex; justify-content: center; gap: 10px; pointer-events: none;
+  display: flex; justify-content: center; pointer-events: none;
   padding: 0 max(16px, env(safe-area-inset-left)) 0 max(16px, env(safe-area-inset-right));
 }
 .tabbar-row {
@@ -281,72 +281,6 @@ svg.lucide { vertical-align: middle; }
   background: var(--warning); color: #fff; box-shadow: 0 0 0 2px var(--surface);
   font-size: var(--fs-caption); font-weight: var(--fw-bold); line-height: 18px; text-align: center;
   font-variant-numeric: tabular-nums;
-}
-
-/* Round search button to the right of the bar: same glass and height (60px)
-   as the bar. On a 375px phone the bar gives up a few px to make room. */
-.tabbar-search {
-  flex-shrink: 0; width: 60px; height: 60px; pointer-events: auto; cursor: pointer;
-  display: flex; align-items: center; justify-content: center; padding: 0;
-  color: var(--text); font-family: inherit; -webkit-tap-highlight-color: transparent;
-  background: color-mix(in srgb, var(--surface) 82%, transparent);
-  -webkit-backdrop-filter: saturate(180%) blur(20px); backdrop-filter: saturate(180%) blur(20px);
-  border: 1px solid color-mix(in srgb, var(--border) 80%, transparent); border-radius: 50%;
-  box-shadow: 0 8px 28px rgba(0,0,0,.14), 0 1px 3px rgba(0,0,0,.08);
-  transition: transform .15s;
-}
-.tabbar-search:active { transform: scale(.94); }
-
-/* ── Search (SearchLayer.jsx) ─────────────────────────────── */
-/* Covers the tab pages; on phones its top/height follow the visible screen so
-   the field at its bottom rides on top of the keyboard. */
-.search-layer {
-  position: absolute; inset: 0; z-index: 160;
-  display: flex; flex-direction: column; background: var(--bg);
-  animation: search-in .22s cubic-bezier(.22,.8,.24,1);
-}
-@keyframes search-in { from { opacity: 0; } to { opacity: 1; } }
-.search-results {
-  flex: 1; min-height: 0; overflow-y: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain;
-  padding: calc(20px + env(safe-area-inset-top)) 8px 12px;
-}
-.search-head { display: flex; align-items: baseline; gap: 10px; padding: 0 8px; margin-bottom: 8px; }
-.search-head .section-sub { margin-top: 0; }
-.search-cap {
-  padding: 8px 10px 4px; font-size: var(--fs-caption); font-weight: var(--fw-bold);
-  text-transform: uppercase; letter-spacing: .06em; color: var(--muted);
-}
-.search-bar {
-  flex-shrink: 0; display: flex; gap: 10px; align-items: center;
-  padding: 8px max(16px, env(safe-area-inset-right)) var(--tabbar-gap) max(16px, env(safe-area-inset-left));
-}
-.search-layer.kb-up .search-bar { padding-bottom: 8px; }
-.search-back, .search-field {
-  background: color-mix(in srgb, var(--surface) 82%, transparent);
-  -webkit-backdrop-filter: saturate(180%) blur(20px); backdrop-filter: saturate(180%) blur(20px);
-  border: 1px solid color-mix(in srgb, var(--border) 80%, transparent);
-  box-shadow: 0 8px 28px rgba(0,0,0,.14), 0 1px 3px rgba(0,0,0,.08);
-}
-.search-back {
-  flex-shrink: 0; width: 60px; height: 60px; border-radius: 50%; padding: 0; cursor: pointer;
-  display: flex; align-items: center; justify-content: center; color: var(--primary);
-  -webkit-tap-highlight-color: transparent;
-}
-.search-back .tabbar-avatar { background: var(--primary); color: #fff; }
-.search-field {
-  flex: 1; min-width: 0; height: 60px; box-sizing: border-box; border-radius: var(--r-pill);
-  display: flex; align-items: center; gap: 8px; padding: 0 12px 0 18px; color: var(--muted);
-}
-.search-field input {
-  flex: 1; min-width: 0; border: 0; outline: 0; background: none; padding: 0;
-  font-family: inherit; font-size: 17px; color: var(--text);   /* 16px+ so iOS doesn't zoom in */
-}
-.search-field input::-webkit-search-cancel-button { -webkit-appearance: none; appearance: none; }
-.search-field input::placeholder { color: var(--muted); }
-.search-field:focus-within { border-color: var(--primary); }
-.search-clear {
-  flex-shrink: 0; width: 26px; height: 26px; border-radius: 50%; border: 0; padding: 0; cursor: pointer;
-  display: flex; align-items: center; justify-content: center; background: #c4c8cf; color: #fff;
 }
 
 /* ── Section headings (top of each page) ─────────────────── */
@@ -1397,7 +1331,6 @@ a.notif-go { text-decoration: none; }
 
 @media (prefers-reduced-motion: reduce) {
   .tab-track, .tabbar-thumb, .tabbar-btn, .tabbar-label { transition: none; }
-  .search-layer { animation: none; }
 }
 
 /* Attendance → Each service: the people under an opened night */
