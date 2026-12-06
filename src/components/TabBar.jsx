@@ -1,4 +1,4 @@
-import { House, Users, Search } from 'lucide-react'
+import { House, Users } from 'lucide-react'
 import { initialsOf } from './Avatar.jsx'
 import { thumbStyle } from './useSwipeTabs.js'
 
@@ -8,10 +8,6 @@ import { thumbStyle } from './useSwipeTabs.js'
 // It lives inside the swipe pager (App.jsx), so on wide screens it centres over
 // the list, not the person panel. Pages leave --tabbar-clear at their end so
 // the last item scrolls clear of it (index.css).
-//
-// To its right, a round search button (not a tab, so it never shows as the one
-// you're on) opens people search (SearchLayer.jsx), which takes the bar's place
-// at the bottom of the screen until you close it.
 //
 // Like Forma's tab bar, the tab you're on opens wider into the pill with its
 // name beside the icon; the others show only their icon.
@@ -34,7 +30,7 @@ export const NAV_TABS = [
 // 1.8 keeps the current tab's pill snug around its icon and name.
 const GROW = 1.8
 
-export default function TabBar({ tab, onChange, user, badge = 0, onSearch }) {
+export default function TabBar({ tab, onChange, user, badge = 0 }) {
   const name     = user.global_name || user.username || '?'
   const initials = initialsOf(name)
   const index    = Math.max(0, NAV_TABS.findIndex(t => t.key === tab))
@@ -60,11 +56,6 @@ export default function TabBar({ tab, onChange, user, badge = 0, onSearch }) {
           )
         })}
       </div>
-      {onSearch && (
-        <button className="tabbar-search" aria-label="Search people" onClick={onSearch}>
-          <Search size={23} strokeWidth={2.2} />
-        </button>
-      )}
     </nav>
   )
 }

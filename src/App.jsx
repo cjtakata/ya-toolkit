@@ -1,13 +1,10 @@
 import { useState, useEffect, useMemo, useCallback, useRef } from 'react'
-import { flushSync } from 'react-dom'
 import LoginScreen from './components/LoginScreen.jsx'
 import PeopleList from './components/PeopleList.jsx'
 import DetailPanel from './components/DetailPanel.jsx'
 import TabBar, { NAV_TABS } from './components/TabBar.jsx'
 import useSwipeTabs, { trackStyle } from './components/useSwipeTabs.js'
 import Sheet from './components/Sheet.jsx'
-import SearchLayer from './components/SearchLayer.jsx'
-import { readRecent, pushRecent } from './components/findPeople.js'
 import { LIST_META } from './components/listMeta.js'
 
 import HomeTab, { inCrew } from './components/HomeTab.jsx'
@@ -275,24 +272,7 @@ function AuthenticatedApp({ user, onUserChange, onLogout }) {
   // Swipe left/right on the page body to move between Home, People and Profile,
   // in the same order as the bottom tab bar. The pages stay drawn side by side,
   // so swipes and taps slide straight to a page that's already there.
-  // Search from the tab bar's round button (SearchLayer.jsx). It opens over the
-  // current tab and closes back to it; opening a person keeps it open behind.
-  const [finding, setFinding]   = useState(false)
-  const [findQuery, setFindQuery] = useState('')
-  const findInputRef = useRef(null)
-  function startFind() {
-    // Render the field now, inside this tap, then focus it: iOS only raises the
-    // keyboard for a focus() made during the tap itself.
-    flushSync(() => setFinding(true))
-    findInputRef.current?.focus({ preventScroll: true })
-  }
-  function endFind() { findInputRef.current?.blur(); setFinding(false); setFindQuery('') }
-
-  // People opened lately (any way in), for the empty search screen.
-  const [recentIds, setRecentIds] = useState(readRecent)
-  useEffect(() => { if (selectedId) setRecentIds(prev => pushRecent(prev, selectedId)) }, [selectedId])
-
-  const swipeRef = useSwipeTabs({ tabs: TABS, tab, enabled: !loading && !finding, onSwipe: changeTab })
+  const swipeRef = useSwipeTabs({ tabs: TABS, tab, enabled: !loading, onSwipe: changeTab })
   const tabViewProps = t => ({
     className: 'tab-view',
     'aria-hidden': tab === t ? undefined : true,
@@ -478,11 +458,7 @@ function AuthenticatedApp({ user, onUserChange, onLogout }) {
           </div>
         </div>
         </div>
-        {!finding && <TabBar tab={tab} onChange={changeTab} user={user} badge={waitingCount} onSearch={startFind} />}
-        <SearchLayer open={finding} inputRef={findInputRef} query={findQuery} onQuery={setFindQuery} onClose={endFind}
-          people={allPeople} cardsByPerson={cardsByPerson} recentIds={recentIds}
-          selectedId={selectedId} onSelect={setSelectedId} currentUser={currentUser}
-          isPhone={isPhone} backTab={NAV_TABS.find(t => t.key === tab)} user={user} />
+        <TabBar tab={tab} onChange={changeTab} user={user} badge={waitingCount} />
         </div>
         {!isPhone && <DetailPanel {...detailProps(selectedPerson)} />}
       </div>
