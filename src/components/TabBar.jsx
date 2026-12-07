@@ -45,13 +45,18 @@ export default function TabBar({ tab, onChange, user, badge = 0 }) {
             <button key={key} role="tab" aria-selected={on} aria-label={label}
               style={{ flexGrow: on ? GROW : 1 }}
               className={`tabbar-btn${on ? ' active' : ''}`} onClick={() => onChange(key)}>
-              <span className="tabbar-icon">
-                {avatar
-                  ? <span className="tabbar-avatar">{user.avatar ? <img src={user.avatar} alt="" /> : initials}</span>
-                  : <Icon size={22} strokeWidth={on ? 2.4 : 2} />}
+              {/* Icon and name ride together, and the badge hangs off the end of the
+                  pair: at the icon's top-right when the name is hidden, just past the
+                  name when the tab is open, so it never sits on the text. */}
+              <span className="tabbar-content">
+                <span className="tabbar-icon">
+                  {avatar
+                    ? <span className="tabbar-avatar">{user.avatar ? <img src={user.avatar} alt="" /> : initials}</span>
+                    : <Icon size={22} strokeWidth={on ? 2.4 : 2} />}
+                </span>
+                <span className="tabbar-label" aria-hidden="true">{label}</span>
                 {key === 'home' && badge > 0 && <span className="tabbar-badge">{badge > 99 ? '99+' : badge}</span>}
               </span>
-              <span className="tabbar-label" aria-hidden="true">{label}</span>
             </button>
           )
         })}
