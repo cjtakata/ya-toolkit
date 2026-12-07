@@ -194,9 +194,20 @@ svg.lucide { vertical-align: middle; }
      shorter than the real screen, leaving a dead strip under the lists. */
   position: fixed;
   inset: 0;
-  /* the home-screen app's status bar is its own opaque strip, so this is
-     usually 0; it only matters where a browser draws under the notch */
-  padding-top: env(safe-area-inset-top);
+}
+/* A thin, solid strip pinned to the top of the app, the colour of the page.
+   iOS 26 tints the status bar from whatever pinned, opaque, full-width bar sits
+   at the top of the screen. With no top bar there was nothing there, so after a
+   sheet's dimmed backdrop covered the top, the status bar kept that grey tint
+   once the sheet closed. This strip gives iOS the page colour to go back to.
+   It also covers the notch where a browser draws under it (safe-area-inset-top,
+   usually 0 in the home-screen app, whose status bar is its own strip). Pages
+   start STRIP px less from the top to make up for it. Keep it solid, no blur. */
+:root { --status-strip: 8px; }
+.status-strip {
+  flex-shrink: 0; position: sticky; top: 0; left: 0; right: 0; width: 100%; z-index: 150;
+  height: calc(env(safe-area-inset-top) + var(--status-strip));
+  background: var(--bg); pointer-events: none;
 }
 
 .tab-view {
@@ -338,6 +349,7 @@ svg.lucide { vertical-align: middle; }
   max-width: 640px; margin: 0 auto;
   padding: 20px 16px var(--scroll-end);
 }
+.tab-track .home-inner { padding-top: calc(20px - var(--status-strip)); }
 
 .stat-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 @media (min-width: 560px) { .stat-grid { grid-template-columns: repeat(4, 1fr); } }
@@ -810,6 +822,7 @@ a.detail-email:hover { color: var(--primary); text-decoration: underline; }
 /* ── People: compact header, Filters sheet ───────────────── */
 /* Same page background and spacing as Home's header, so sliding between them is seamless */
 .people-top { padding: 20px 16px 12px; }
+.tab-track .people-top { padding-top: calc(20px - var(--status-strip)); }
 .people-top .search-input { background: var(--surface); }
 .people-head { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; margin-bottom: 12px; }
 .people-head .section-sub { margin-top: 0; }
