@@ -1,5 +1,5 @@
 import { useState, useRef, useEffect } from 'react'
-import { Check, LogOut, MessageCircle, Camera, Pencil, ChevronDown, ChevronRight, BookOpen, CalendarCheck, ChartNoAxesColumn, UsersRound, Bell, BellOff, Send, BellRing } from 'lucide-react'
+import { Check, LogOut, MessageCircle, Camera, Pencil, ChevronDown, ChevronRight, BookOpen, CalendarCheck, ChartNoAxesColumn, UsersRound, Bell, BellOff, Send, BellRing, Hand } from 'lucide-react'
 import PickerRow from './PickerRow.jsx'
 import { pushSupport, currentSubscription, turnOn, turnOff, sendTest } from './pushClient.js'
 import { shareInstallLink, INSTALL_PATH } from './install.js'
@@ -9,7 +9,7 @@ import { DEFAULT_MESSAGE, PLACEHOLDERS, renderMessage } from './cardMeta.js'
 import { MINISTRY } from '../../ministry.config.js'
 
 // Profile: who's signed in, which crew the app focuses on, and sign out.
-export default function ProfileTab({ onOpenHelp, onOpenTeam, onOpenCrews, onOpenNotifs, onOpenAttendance, user, myCrew = 'all', onChooseCrew, onLogout, onSaveMessage, onSaveProfile }) {
+export default function ProfileTab({ onOpenHelp, onOpenGestures, onOpenTeam, onOpenCrews, onOpenNotifs, onOpenAttendance, user, myCrew = 'all', onChooseCrew, onLogout, onSaveMessage, onSaveProfile }) {
   const name     = user.global_name || user.username || 'Leader'
   const initials = initialsOf(name)
   const email    = user.username && user.username.includes('@') ? user.username : null
@@ -100,6 +100,12 @@ export default function ProfileTab({ onOpenHelp, onOpenTeam, onOpenCrews, onOpen
                 <span className="help-entry"><BookOpen size={17} />How the YA Toolkit works</span>
                 <ChevronRight size={16} />
               </button>
+              {onOpenGestures && (
+                <button className="settings-row" onClick={onOpenGestures}>
+                  <span className="help-entry"><Hand size={17} />Gestures</span>
+                  <ChevronRight size={16} />
+                </button>
+              )}
             </div>
           </section>
         )}
