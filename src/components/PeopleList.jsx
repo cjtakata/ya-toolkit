@@ -38,9 +38,9 @@ const LIST_OPTIONS = CREW_OPTIONS
 // Memoized: its props are all stable, so switching tabs doesn't re-render the whole list mid-slide.
 export default memo(function PeopleList({
   people, loading, error, statusOptions = [],
-  myCrew = 'all', preset = null, cardsByPerson = {}, selectedId, onSelect, currentUser, onPullRefresh,
+  myCrew = 'all', preset = null, cardsByPerson = {}, selectedId, onSelect, currentUser, onPullRefresh, onPullSearch,
 }) {
-  const ptr = usePullToRefresh(onPullRefresh)
+  const ptr = usePullToRefresh(onPullRefresh, onPullSearch)
   const [list, setList]         = useState(() => myCrew || 'all')
   const [gender, setGender]     = useState('all')
   const [cardF, setCardF]       = useState('all')   // connection-card filter

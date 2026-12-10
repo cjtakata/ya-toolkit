@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { RefreshCw, Check } from 'lucide-react'
+import { RefreshCw, Check, Search } from 'lucide-react'
 
 // Drag down at the top of a scrolling list to refresh (the app is pinned to the
 // screen, so the browser's own pull-to-refresh never fires).
@@ -7,12 +7,18 @@ import { RefreshCw, Check } from 'lucide-react'
 //        <div ref={ref} className="…scroll…">{indicator}…</div>
 // onRefresh(report) may call report(0–1) as its work completes; the indicator
 // shows that as a progress bar, then a short "Up to date" before closing.
+// With onSearch, the pull has a second stage: keep pulling past "Release to
+// refresh" and it becomes "Release to search", which calls onSearch instead.
+// onSearch runs inside the touchend handler, so it may focus an input and
+// iOS will open the keyboard.
 const TRIGGER = 64      // px of (damped) pull needed to refresh
+const SEARCH  = 124     // px of (damped) pull needed to open search instead
 const MAX     = 96
+const MAX_SEARCH = 150
 const HOLD    = 64      // indicator height while refreshing
 const DONE_MS = 900     // how long "Up to date" stays before the indicator closes
 
-export default function usePullToRefresh(onRefresh) {
+export default function usePullToRefresh(onRefresh, onSearch) {
   const ref = useRef(null)
   const [pull, setPull]         = useState(0)
   const [phase, setPhase]       = useState('idle')   // idle | refreshing | done | error
@@ -20,6 +26,8 @@ export default function usePullToRefresh(onRefresh) {
   const st = useRef({ startY: null, pull: 0, busy: false })
   const cb = useRef(onRefresh)
   cb.current = onRefresh
+  const searchCb = useRef(onSearch)
+  searchCb.current = onSearch
 
   useEffect(() => {
     const el = ref.current
@@ -39,13 +47,18 @@ export default function usePullToRefresh(onRefresh) {
       const dx = Math.abs(e.touches[0].clientX - s.startX)
       if (!s.pull && dx >= dy) { if (dx >= 10) s.startY = null; return }
       e.preventDefault()                         // we're pulling, not scrolling
-      s.pull = Math.min(MAX, dy * 0.5)
+      s.pull = Math.min(searchCb.current ? MAX_SEARCH : MAX, dy * 0.5)
       setPull(s.pull)
     }
     async function end() {
       if (s.startY == null) return
       s.startY = null
       if (s.pull < TRIGGER) { s.pull = 0; setPull(0); return }
+      if (s.pull >= SEARCH && searchCb.current) {
+        s.pull = 0; setPull(0)
+        searchCb.current()          // synchronously, while still in the touch gesture
+        return
+      }
       s.busy = true
       setPhase('refreshing'); setProgress(0.08); setPull(HOLD)
       let ok = true
@@ -72,24 +85,31 @@ export default function usePullToRefresh(onRefresh) {
 
   const active   = phase !== 'idle'
   const dragging = st.current.startY != null && !active
+  const searchReady = !!onSearch && !active && pull >= SEARCH
   const label =
+    searchReady            ? 'Release to search' :
     phase === 'refreshing' ? 'Refreshing…' :
     phase === 'done'       ? 'Up to date' :
     phase === 'error'      ? "Couldn't refresh" :
     pull >= TRIGGER        ? 'Release to refresh' : 'Pull to refresh'
 
   const indicator = onRefresh ? (
-    <div className={`ptr ptr-${phase}${pull >= TRIGGER ? ' ptr-ready' : ''}`}
+    <div className={`ptr ptr-${phase}${pull >= TRIGGER ? ' ptr-ready' : ''}${searchReady ? ' ptr-search' : ''}`}
       style={{ height: pull, transition: dragging ? 'none' : undefined }}
       role={active ? 'status' : undefined} aria-live="polite" aria-hidden={!active}>
       <div className="ptr-inner" style={active ? undefined : { opacity: Math.min(1, pull / TRIGGER) }}>
         <div className="ptr-row">
-          {phase === 'done'
+          {searchReady
+            ? <Search size={16} strokeWidth={2.6} />
+            : phase === 'done'
             ? <Check size={16} strokeWidth={2.8} />
             : <RefreshCw size={16} strokeWidth={2.4}
                 style={active ? undefined : { transform: `rotate(${pull * 3}deg)` }} />}
           <span>{label}</span>
         </div>
+        {onSearch && !active && !searchReady && pull >= TRIGGER && (
+          <div className="ptr-hint">Keep pulling to search</div>
+        )}
         {active && (
           <div className="ptr-bar" aria-hidden="true">
             <div className="ptr-bar-fill" style={{ width: `${Math.round(progress * 100)}%` }} />

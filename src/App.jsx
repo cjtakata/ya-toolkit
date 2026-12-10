@@ -5,6 +5,7 @@ import DetailPanel from './components/DetailPanel.jsx'
 import TabBar, { NAV_TABS } from './components/TabBar.jsx'
 import useSwipeTabs, { trackStyle } from './components/useSwipeTabs.js'
 import Sheet from './components/Sheet.jsx'
+import QuickSearch from './components/QuickSearch.jsx'
 import { LIST_META } from './components/listMeta.js'
 
 import HomeTab, { inCrew } from './components/HomeTab.jsx'
@@ -280,6 +281,21 @@ function AuthenticatedApp({ user, onUserChange, onLogout }) {
   })
 
 
+  // Quick search: pull down past refresh on Home or People, or ⌘K / Ctrl+K / "/".
+  const quickSearchRef = useRef(null)
+  const openQuickSearch = useCallback(() => quickSearchRef.current?.open(), [])
+  useEffect(() => {
+    function onKey(e) {
+      const typing = e.target.closest?.('input, textarea, select, [contenteditable="true"]')
+      if (((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') || (e.key === '/' && !typing && !e.metaKey && !e.ctrlKey)) {
+        e.preventDefault()
+        openQuickSearch()
+      }
+    }
+    document.addEventListener('keydown', onKey)
+    return () => document.removeEventListener('keydown', onKey)
+  }, [openQuickSearch])
+
   // From Home: jump to Search with a filter applied
   function openSearch(filter) {
     setPreset(prev => ({ ...filter, n: (prev?.n || 0) + 1 }))
@@ -418,6 +434,7 @@ function AuthenticatedApp({ user, onUserChange, onLogout }) {
             cardsError={cardsError}
             onRefresh={() => loadCards(true)}
             onPullRefresh={refreshAll}
+            onPullSearch={openQuickSearch}
             onClaim={user.viewOnly ? null : claimFromList}
             busyCard={busyCard}
             myCrew={myCrew}
@@ -442,6 +459,7 @@ function AuthenticatedApp({ user, onUserChange, onLogout }) {
             onSelect={setSelectedId}
             currentUser={currentUser}
             onPullRefresh={refreshAll}
+            onPullSearch={openQuickSearch}
           />
         </div>
         <div {...tabViewProps('profile')}>
@@ -463,6 +481,8 @@ function AuthenticatedApp({ user, onUserChange, onLogout }) {
         </div>
         {!isPhone && <DetailPanel {...detailProps(selectedPerson)} />}
       </div>
+      <QuickSearch ref={quickSearchRef} people={allPeople} cardsByPerson={cardsByPerson}
+        currentUser={currentUser} onSelect={setSelectedId} />
       {isPhone && (
         <Sheet open={!!selectedPerson} tall onClose={() => setSelectedId(null)}>
           <DetailPanel variant="sheet" {...detailProps(sheetPerson)} />
