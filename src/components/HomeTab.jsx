@@ -26,9 +26,9 @@ const byNewest = key => (a, b) => (b[key] || '').localeCompare(a[key] || '')
 //   Who filled out a card → who claimed them → have they been texted?
 export default function HomeTab({
   greetName, cards, cardsError, cardsLoading, onRefresh, myCrew = 'all', currentUser,
-  selectedId, onSelect, onSeeAll, onClaim, busyCard, onPullRefresh, unread = [],
+  selectedId, onSelect, onSeeAll, onClaim, busyCard, onPullRefresh, onPullSearch, unread = [],
 }) {
-  const ptr = usePullToRefresh(onPullRefresh)
+  const ptr = usePullToRefresh(onPullRefresh, onPullSearch)
   const [showAllDone, setShowAllDone] = useState(false)
   const [showAllNeeds, setShowAllNeeds] = useState(false)
 
