@@ -2,7 +2,7 @@ import { House, Users, CalendarCheck } from 'lucide-react'
 import { initialsOf } from './Avatar.jsx'
 import { thumbStyle } from './useSwipeTabs.js'
 
-// Floating tab bar: Home · People · Services, a pill that floats just above the
+// Floating tab bar: Home · People · Services · Profile, a pill that floats just above the
 // bottom of the screen with the pages scrolling under it. Leaders open the
 // installed app from push notifications, so the bottom of the screen is ours.
 // It lives inside the swipe pager (App.jsx), so on wide screens it centres over
@@ -15,13 +15,12 @@ import { thumbStyle } from './useSwipeTabs.js'
 // The order here is the order of the pages in App.jsx's swipe track. To add a
 // tab, add an entry and a matching page in App.jsx (TABS and a tab-view).
 //
-// Profile isn't a tab: it's the avatar button in the top-right corner of each
-// page (ProfileButton.jsx), which opens it as a sheet. An entry with
-// `avatar: true` still draws the leader's photo, if a tab ever needs it.
+// Profile shows the leader's photo (`avatar: true`) in place of an icon.
 export const NAV_TABS = [
   { key: 'home',     label: 'Home',     Icon: House },
   { key: 'search',   label: 'People',   Icon: Users },
   { key: 'services', label: 'Services', Icon: CalendarCheck },
+  { key: 'profile',  label: 'Profile',  avatar: true },
 ]
 
 // How many times wider the current tab is than the others. Forma's dock uses 2.2;

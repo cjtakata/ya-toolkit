@@ -1,15 +1,17 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { ChevronLeft, ChevronRight, RefreshCw, CalendarX } from 'lucide-react'
 import usePullToRefresh from './usePullToRefresh.jsx'
 import Avatar from './Avatar.jsx'
 import { weekdayOf, monthOf, dayOf, dateTitle, timeOf, shortTime, minutes, listOf } from './servicesFormat.js'
 
 // Services tab (read-only, from Planning Center Services):
-//   the list of upcoming YA services, and a full page for one service with
+//   the list of upcoming (or the last 10 past) YA services, and a full page for one service with
 //   Order and Team tabs. The page replaces the list inside this tab, so the
 //   tab bar stays, and "< Services" goes back. Tapping someone on Team opens
 //   their profile sheet like anywhere else in the app.
-// Data: /api/meta?services=1 and /api/meta?plan=<id> (api/_lib/services.js).
+// Data: /api/meta?services=1 (or =past) and /api/meta?plan=<id> (api/_lib/services.js).
+
+const SLIDE_MS = 340   // matches .services-pane's transition in index.css
 
 async function getJson(url) {
   const r = await fetch(url)
@@ -19,40 +21,71 @@ async function getJson(url) {
 }
 
 export default function ServicesTab({ active, serviceId, view = 'order', onOpenService, onBack, onView, onOpenPerson, onPullSearch, profileButton, currentUserId }) {
-  // The list loads the first time the tab is opened, then stays.
-  const [list, setList]       = useState(null)
-  const [listErr, setListErr] = useState('')
-  const loadList = useCallback((fresh = false) =>
-    getJson(`/api/meta?services=1${fresh ? '&fresh=1' : ''}`)
-      .then(data => { setList(Array.isArray(data) ? data : []); setListErr('') })
-      .catch(e => { setListErr(e.message); throw e }), [])
+  // Upcoming | Past. Each list loads the first time it's shown, then stays.
+  const [when, setWhen]   = useState('upcoming')
+  const [lists, setLists] = useState({ upcoming: null, past: null })
+  const [errs, setErrs]   = useState({ upcoming: '', past: '' })
+  const loadList = useCallback((which, fresh = false) =>
+    getJson(`/api/meta?services=${which === 'past' ? 'past' : '1'}${fresh ? '&fresh=1' : ''}`)
+      .then(data => {
+        setLists(prev => ({ ...prev, [which]: Array.isArray(data) ? data : [] }))
+        setErrs(prev => ({ ...prev, [which]: '' }))
+      })
+      .catch(e => { setErrs(prev => ({ ...prev, [which]: e.message })); throw e }), [])
   useEffect(() => {
-    if ((active || serviceId) && !list && !listErr) loadList().catch(() => {})
-  }, [active, serviceId, list, listErr, loadList])
+    if ((active || serviceId) && !lists[when] && !errs[when]) loadList(when).catch(() => {})
+  }, [active, serviceId, when, lists, errs, loadList])
 
-  const summary = list?.find(s => s.id === serviceId) || null
+  // The page slides in from the right over the list, which eases a little to
+  // the left, like an iPhone app; going back reverses it. The page stays
+  // mounted until it has slid out. A link straight to a service opens it
+  // without the slide. (No slide with Reduce Motion: index.css.)
+  const [pageId, setPageId] = useState(serviceId)
+  const [pushed, setPushed] = useState(!!serviceId)
+  const leaving = useRef(null)
+  useEffect(() => {
+    clearTimeout(leaving.current)
+    if (serviceId) {
+      setPageId(serviceId)
+      // Let the page draw off to the right first, then slide it in.
+      const f = requestAnimationFrame(() => requestAnimationFrame(() => setPushed(true)))
+      return () => cancelAnimationFrame(f)
+    }
+    setPushed(false)
+    leaving.current = setTimeout(() => setPageId(null), SLIDE_MS)
+    return () => clearTimeout(leaving.current)
+  }, [serviceId])
+
+  // Keep the leaving page on the tab it was showing while it slides out.
+  const lastView = useRef(view)
+  if (serviceId) lastView.current = view
+  const pageView = serviceId ? view : lastView.current
+
+  const summary = [...(lists.upcoming || []), ...(lists.past || [])].find(s => s.id === pageId) || null
 
   return (
-    <>
+    <div className="services-stack">
       {/* The list stays mounted under the page so it keeps its scroll spot. */}
-      <div className="services-pane" hidden={!!serviceId}>
-        <ServiceList list={list} error={listErr} onRetry={() => { setListErr(''); loadList().catch(() => {}) }}
-          onOpen={onOpenService} onPullRefresh={() => loadList(true)} onPullSearch={onPullSearch}
+      <div className={`services-pane services-list-pane${pushed ? ' pushed' : ''}`} aria-hidden={pushed || undefined}>
+        <ServiceList when={when} onWhen={setWhen} list={lists[when]} error={errs[when]}
+          onRetry={() => { setErrs(prev => ({ ...prev, [when]: '' })) }}
+          onOpen={onOpenService} onPullRefresh={() => loadList(when, true)} onPullSearch={onPullSearch}
           profileButton={profileButton} />
       </div>
-      {serviceId && (
-        <div className="services-pane">
-          <ServicePage key={serviceId} id={serviceId} summary={summary} view={view} onView={onView} onBack={onBack}
+      {pageId && (
+        <div className={`services-pane services-page-pane${pushed && serviceId ? ' in' : ''}`}>
+          <ServicePage key={pageId} id={pageId} summary={summary} view={pageView} onView={onView} onBack={onBack}
             onOpenPerson={onOpenPerson} onPullSearch={onPullSearch} profileButton={profileButton}
             currentUserId={currentUserId} />
         </div>
       )}
-    </>
+    </div>
   )
 }
 
-function ServiceList({ list, error, onRetry, onOpen, onPullRefresh, onPullSearch, profileButton }) {
+function ServiceList({ when, onWhen, list, error, onRetry, onOpen, onPullRefresh, onPullSearch, profileButton }) {
   const ptr = usePullToRefresh(onPullRefresh, onPullSearch)
+  const past = when === 'past'
   return (
     <div className="home-scroll" ref={ptr.ref}>
       {ptr.indicator}
@@ -60,10 +93,17 @@ function ServiceList({ list, error, onRetry, onOpen, onPullRefresh, onPullSearch
         <header className="section-head page-head">
           <div>
             <h1 className="section-title">Services</h1>
-            <span className="section-sub">Upcoming YA services</span>
+            <span className="section-sub">{past ? 'The last 10 YA services' : 'Upcoming YA services'}</span>
           </div>
           {profileButton}
         </header>
+
+        <div className="range-tabs services-when" role="tablist" aria-label="Which services">
+          {[['upcoming', 'Upcoming'], ['past', 'Past']].map(([k, label]) => (
+            <button key={k} role="tab" aria-selected={when === k} className={`range-tab${when === k ? ' active' : ''}`}
+              onClick={() => onWhen(k)}>{label}</button>
+          ))}
+        </div>
 
         {error ? (
           <div className="home-error">
@@ -74,11 +114,11 @@ function ServiceList({ list, error, onRetry, onOpen, onPullRefresh, onPullSearch
           <div className="home-empty home-empty-quiet"><div><span>Loading services…</span></div></div>
         ) : list.length === 0 ? (
           <div className="home-empty home-empty-quiet">
-            <CalendarX size={18} /><div><span>No upcoming YA services in Planning Center yet.</span></div>
+            <CalendarX size={18} /><div><span>{past ? 'No past YA services in Planning Center.' : 'No upcoming YA services in Planning Center yet.'}</span></div>
           </div>
         ) : (
           <div className="home-list service-list">
-            {list.map(s => <ServiceRow key={s.id} s={s} onOpen={() => onOpen(s.id)} />)}
+            {list.map(s => <ServiceRow key={s.id} s={s} past={past} onOpen={() => onOpen(s.id)} />)}
           </div>
         )}
       </div>
@@ -86,8 +126,10 @@ function ServiceList({ list, error, onRetry, onOpen, onPullRefresh, onPullSearch
   )
 }
 
-function ServiceRow({ s, onOpen }) {
-  const sub = s.scheduled
+function ServiceRow({ s, past, onOpen }) {
+  const sub = past
+    ? (s.scheduled ? `${s.scheduled} served` : 'Nobody scheduled')
+    : s.scheduled
     ? `${s.scheduled} scheduled${s.open ? ` · ${s.open} ${s.open === 1 ? 'spot' : 'spots'} open` : ''}`
     : s.open ? `Nobody scheduled · ${s.open} open` : 'Nobody scheduled yet'
   return (
@@ -101,8 +143,8 @@ function ServiceRow({ s, onOpen }) {
         <span className="service-row-sub">{s.title ? `${s.title} · ` : ''}{sub}</span>
       </span>
       {s.me ? (
-        <span className={`service-chip ${s.me.confirmed ? 'chip-you' : 'chip-ask'}`}>You{s.me.positions.length ? ` · ${s.me.positions[0]}` : ''}</span>
-      ) : s.open ? (
+        <span className={`service-chip ${s.me.confirmed || past ? 'chip-you' : 'chip-ask'}`}>You{s.me.positions.length ? ` · ${s.me.positions[0]}` : ''}</span>
+      ) : s.open && !past ? (
         <span className="service-chip chip-ask">{s.open} open</span>
       ) : null}
       <ChevronRight size={16} className="service-row-chev" aria-hidden="true" />
@@ -122,7 +164,8 @@ function ServicePage({ id, summary, view, onView, onBack, onOpenPerson, onPullSe
 
   const startsAt = plan?.startsAt || summary?.startsAt
   const me = plan?.me || summary?.me
-  const sub = [timeOf(startsAt), me && `You're on ${listOf(me.positions) || 'the team'}`].filter(Boolean).join(' · ')
+  const done = startsAt && new Date(startsAt) < new Date()
+  const sub = [timeOf(startsAt), me && `${done ? 'You were' : "You're"} on ${listOf(me.positions) || 'the team'}`].filter(Boolean).join(' · ')
 
   return (
     <div className="home-scroll" ref={ptr.ref}>

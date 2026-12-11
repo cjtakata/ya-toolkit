@@ -249,7 +249,7 @@ svg.lucide { vertical-align: middle; }
   padding: 0 max(16px, env(safe-area-inset-left)) 0 max(16px, env(safe-area-inset-right));
 }
 .tabbar-row {
-  display: flex; position: relative; width: 100%; max-width: 280px; padding: 4px; pointer-events: auto;
+  display: flex; position: relative; width: 100%; max-width: 340px; padding: 4px; pointer-events: auto;
   background: color-mix(in srgb, var(--surface) 82%, transparent);
   -webkit-backdrop-filter: saturate(180%) blur(20px); backdrop-filter: saturate(180%) blur(20px);
   border: 1px solid color-mix(in srgb, var(--border) 80%, transparent); border-radius: var(--r-pill);
@@ -1442,24 +1442,23 @@ a.notif-go { text-decoration: none; }
 /* Attendance → Each service: the people under an opened night */
 .att-service-people { padding: 0 0 6px 16px; border-left: 2px solid var(--border); margin: 0 0 8px 14px; }
 
-/* ── Profile button: the leader's photo, top right of each page ── */
+/* A page header with something at its right end (the Services list) */
 .page-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
 .page-head .section-sub { display: block; }
-.people-head-end { margin-left: auto; align-self: center; display: flex; }
-.profile-btn {
-  flex-shrink: 0; width: 36px; height: 36px; border-radius: 50%; overflow: hidden; padding: 0; cursor: pointer;
-  display: flex; align-items: center; justify-content: center;
-  border: none; background: var(--primary-light); color: var(--primary);
-  box-shadow: inset 0 0 0 1.5px rgba(79, 70, 229, .18);
-  font-family: inherit; font-size: var(--fs-footnote); font-weight: var(--fw-bold); letter-spacing: .02em;
-  -webkit-tap-highlight-color: transparent;
-}
-.profile-btn:active { transform: scale(.94); }
-.profile-btn img { width: 100%; height: 100%; object-fit: cover; }
 
 /* ── Services tab: list of services, and one service's full page ── */
-.services-pane { flex: 1; min-height: 0; display: flex; flex-direction: column; }
-.services-pane[hidden] { display: none; }
+/* The list and a service's page are stacked; the page slides in from the
+   right and the list eases left under it (ServicesTab.jsx, SLIDE_MS). */
+.services-stack { flex: 1; min-height: 0; position: relative; overflow: hidden; }
+.services-pane {
+  position: absolute; inset: 0; display: flex; flex-direction: column;
+  background: var(--bg);
+  transition: transform .34s cubic-bezier(.22,.8,.24,1), opacity .34s;
+}
+.services-list-pane.pushed { transform: translateX(-28%); opacity: .6; pointer-events: none; }
+.services-page-pane { transform: translateX(100%); box-shadow: -10px 0 30px rgba(0,0,0,.08); z-index: 1; }
+.services-page-pane.in { transform: translateX(0); }
+@media (prefers-reduced-motion: reduce) { .services-pane { transition: none; } }
 
 .service-row {
   display: flex; align-items: center; gap: 12px; width: 100%;
@@ -1546,3 +1545,4 @@ button.team-row:hover, button.team-row:active { background: var(--bg); }
   font-size: var(--fs-footnote); font-weight: var(--fw-semibold);
 }
 .needed-chip span { font-weight: var(--fw-regular); color: var(--muted); }
+.services-when { margin-bottom: 14px; }
