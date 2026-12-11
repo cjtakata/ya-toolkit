@@ -94,3 +94,54 @@ test('openAsks lists only sent, unanswered requests', async () => {
   assert.equal(asks[0].planId, '1')
   assert.equal(asks[0].startsAt, ASK.startsAt)
 })
+
+// Answering your own request (answerAsk in services.js)
+import { answerAsk } from '../api/_lib/services.js'
+function answerStub({ person = '7', status = 'U', actionStatus = 200 } = {}) {
+  const calls = []
+  globalThis.fetch = async (url, opts = {}) => {
+    url = String(url); const method = opts.method || 'GET'
+    calls.push({ method, url, body: opts.body ? JSON.parse(opts.body) : null })
+    if (method === 'GET' && /\/team_members\/900$/.test(url)) return Response.json({
+      data: { id: '900', type: 'PlanPerson', attributes: { status }, relationships: { person: { data: { id: person } } } },
+    })
+    if (method === 'POST' && /\/people\/7\/schedules\/900\/(accept|decline)$/.test(url)) {
+      return actionStatus < 300 ? new Response(null, { status: 204 }) : new Response('nope', { status: actionStatus })
+    }
+    if (method === 'PATCH' && /\/team_members\/900$/.test(url)) return Response.json({ data: { id: '900' } })
+    return new Response('not stubbed', { status: 404 })
+  }
+  return calls
+}
+
+test('accepting your own request answers it as you in Planning Center', async () => {
+  const calls = answerStub()
+  assert.deepEqual(await answerAsk('1', '900', '7', 'accept'), { memberId: '900', status: 'confirmed', via: 'schedule' })
+  const post = calls.find(c => c.method === 'POST')
+  assert.match(post.url, /\/people\/7\/schedules\/900\/accept$/)
+  assert.equal(post.body, null)
+})
+
+test('declining sends the reason', async () => {
+  const calls = answerStub()
+  await answerAsk('1', '900', '7', 'decline', '  Out of town  ')
+  const post = calls.find(c => c.method === 'POST')
+  assert.match(post.url, /\/decline$/)
+  assert.equal(post.body.data.attributes.reason, 'Out of town')
+})
+
+test('if Planning Center refuses the answer from the Toolkit, it sets the status on the plan', async () => {
+  const calls = answerStub({ actionStatus: 403 })
+  assert.equal((await answerAsk('1', '900', '7', 'decline', 'Sick')).via, 'status')
+  const patch = calls.find(c => c.method === 'PATCH')
+  assert.deepEqual(patch.body.data.attributes, { status: 'D', decline_reason: 'Sick' })
+})
+
+test("you can't answer someone else's request, or one already answered", async () => {
+  answerStub({ person: '8' })
+  await assert.rejects(answerAsk('1', '900', '7', 'accept'), /not yours/)
+  const calls = answerStub({ status: 'C' })
+  await assert.rejects(answerAsk('1', '900', '7', 'accept'), /changed/)
+  assert.equal(calls.filter(c => c.method !== 'GET').length, 0)
+  await assert.rejects(answerAsk('1', '900', '7', 'maybe'), /bad answer/)
+})

@@ -1,7 +1,7 @@
 import { requireAuth, isAdmin } from './_lib/auth.js'
 import { askedNow } from './_lib/serveAsks.js'
 import { getFieldOptions, FIELD } from './_lib/pco.js'
-import { upcomingServices, serviceDetail, canEditServices, canScheduleServices, updateItem, addItem, deleteItem, spotCandidates, schedulePerson, unschedulePerson } from './_lib/services.js'
+import { upcomingServices, serviceDetail, canEditServices, canScheduleServices, updateItem, addItem, deleteItem, spotCandidates, schedulePerson, unschedulePerson, answerAsk } from './_lib/services.js'
 
 // GET /api/meta → the Crew and YA Status options, straight from PCO, so the
 // pickers always match what /api/person will accept.
@@ -21,6 +21,8 @@ import { upcomingServices, serviceDetail, canEditServices, canScheduleServices, 
 //   (with sendNow, they also get a push if they have the Toolkit's notifications on)
 // DELETE /api/meta?plan=<id>&member=<id> → Undo: take back a request just made
 //   (these three for Services schedulers and up; see canScheduleServices)
+// POST   /api/meta?plan=<id>&member=<id>&answer=accept|decline  { reason } → answer
+//   your own request to serve (anyone, for their own request only)
 const SERVICES_MS = 60_000
 const _services = new Map()   // key → { at, data }
 
@@ -36,7 +38,8 @@ export default async function handler(req, res) {
   const user = await requireAuth(req, res)
   if (!user) return
 
-  const { services, plan, item, fresh, team, position, schedule, member } = req.query || {}
+  const { services, plan, item, fresh, team, position, schedule, member, answer } = req.query || {}
+  if (plan && member && answer && req.method === 'POST') return answerRequest(req, res, user, String(plan), String(member), String(answer))
   if (plan && ((req.method === 'GET' && team) || (req.method === 'POST' && schedule) || (req.method === 'DELETE' && member))) {
     return scheduleSpot(req, res, user, String(plan), { team, position, member })
   }
@@ -129,5 +132,23 @@ async function scheduleSpot(req, res, user, plan, { team, position, member }) {
     if (err.message === 'bad spot' || err.message === 'bad plan') return res.status(400).json({ error: "That spot can't be filled here." })
     if (/^PCO 40[13]/.test(err.message)) return res.status(502).json({ error: "Planning Center didn't let the Toolkit schedule people on this service." })
     return res.status(500).json({ error: "Couldn't reach Planning Center. Pull down to see what's there now." })
+  }
+}
+
+// Answer your own request to serve from the service page (Accept / Decline).
+async function answerRequest(req, res, user, plan, member, answer) {
+  res.setHeader('Cache-Control', 'private, no-store')
+  const body = typeof req.body === 'string' ? (() => { try { return JSON.parse(req.body) } catch { return {} } })() : (req.body || {})
+  try {
+    const out = await answerAsk(plan, member, user.id, answer, body.reason || '')
+    for (const key of _services.keys()) if (key.startsWith(`plan:${plan}:`) || key === `list:${user.id}`) _services.delete(key)
+    return res.json({ ok: true, ...out })
+  } catch (err) {
+    console.error('meta.js answer error:', err)
+    if (err.message === 'not yours') return res.status(403).json({ error: 'You can only answer your own request.' })
+    if (err.message === 'changed') return res.status(409).json({ error: 'This request was already answered or changed in Planning Center.' })
+    if (err.message === 'bad answer') return res.status(400).json({ error: "That request can't be answered here." })
+    if (/^PCO 40[13]/.test(err.message)) return res.status(502).json({ error: "Planning Center didn't let the Toolkit answer this request. Answer it in Planning Center." })
+    return res.status(500).json({ error: "Couldn't reach Planning Center. Try again, or answer it in Planning Center." })
   }
 }

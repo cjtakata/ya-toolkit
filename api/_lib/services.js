@@ -11,6 +11,8 @@
 //   schedulePerson(planId, spot, userId) → asks one person to fill an open spot
 //   unschedulePerson(planId, memberId) → takes back a request the Toolkit just made (Undo)
 //   openAsks() → every request waiting on an answer on the upcoming services
+//   answerAsk(planId, memberId, userId, 'accept' | 'decline', reason) → the
+//     signed-in leader answers their own request to serve
 //
 // The writes are these: one service order item at a time (its title, length,
 // notes (its description) and "Person" note), and one person at a time onto
@@ -547,4 +549,55 @@ export async function unschedulePerson(planId, memberId) {
   if (a.status !== 'U' || !a.created_at || Date.now() - new Date(a.created_at).getTime() > UNDO_MS) throw new Error('changed')
   await pcoDelete(path)
   return { removed: true }
+}
+
+// ── Answering a request to serve ───────────────────────────────────
+// The signed-in leader answers their own request: accept or decline (with an
+// optional reason for whoever the request replies to). Only their own, only
+// while it's still waiting. First as the person's own answer (Planning
+// Center's schedule accept/decline, the same as tapping it in Services, which
+// tells the scheduler and, on a decline, can start the team's replacement
+// flow). If Planning Center won't take that from the Toolkit's connection,
+// the Toolkit sets the status on the plan instead, as a scheduler would.
+const MAX_REASON = 500
+const ANSWER = { accept: { status: 'C', word: 'confirmed' }, decline: { status: 'D', word: 'declined' } }
+
+async function pcoPost(path, body) {
+  const url = `https://api.planningcenteronline.com${path}`
+  const res = await fetch(url, {
+    method: 'POST',
+    headers: { Authorization: authHeader(), ...(body ? { 'Content-Type': 'application/json' } : {}) },
+    ...(body ? { body: JSON.stringify(body) } : {}),
+  })
+  if (!res.ok) throw new Error(`PCO ${res.status} ${url}: ${(await res.text()).slice(0, 300)}`)
+}
+
+export async function answerAsk(planId, memberId, userId, response, reason = '') {
+  if (!/^\d+$/.test(String(planId)) || !/^\d+$/.test(String(memberId)) || !ANSWER[response]) throw new Error('bad answer')
+  const path = `${base()}/plans/${planId}/team_members/${memberId}`
+  let m
+  try { ({ data: m } = await pcoFetch(path)) } catch (e) {
+    if (/^PCO 404/.test(e.message)) throw new Error('changed')
+    throw e
+  }
+  if (String(m?.relationships?.person?.data?.id) !== String(userId)) throw new Error('not yours')
+  if (m.attributes?.status !== 'U') throw new Error('changed')
+  const why = response === 'decline' ? clean(reason, MAX_REASON) : ''
+
+  let via = 'schedule'
+  try {
+    await pcoPost(`/services/v2/people/${userId}/schedules/${memberId}/${response}`,
+      why ? { data: { type: 'Schedule', attributes: { reason: why } } } : null)
+  } catch (e) {
+    if (!/^PCO (403|404|405|422)/.test(e.message)) throw e
+    console.error('services: schedule answer refused, setting the status instead:', e.message)
+    via = 'status'
+    await pcoFetch(path, {
+      method: 'PATCH',
+      body: JSON.stringify({ data: { type: 'PlanPerson', id: String(memberId), attributes: {
+        status: ANSWER[response].status, ...(why ? { decline_reason: why } : {}),
+      } } }),
+    })
+  }
+  return { memberId: String(memberId), status: ANSWER[response].word, via }
 }

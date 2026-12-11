@@ -35,8 +35,8 @@ export default function HomeTab({
   const [showAllNeeds, setShowAllNeeds] = useState(false)
 
   // "Needs you": what's waiting on this leader right now (docs/needs-you.md)
-  const needs = useMemo(() => needsYou({ cards, unread, me: currentUser, crew: myCrew }),
-    [cards, unread, currentUser, myCrew])
+  const needs = useMemo(() => needsYou({ cards, unread, asks, me: currentUser, crew: myCrew }),
+    [cards, unread, asks, currentUser, myCrew])
 
   // What Home shows for the chosen crew: that crew's guests, plus guests with no
   // crew yet (otherwise nobody's Home shows them), plus anyone this leader claimed
@@ -95,35 +95,12 @@ export default function HomeTab({
             <ul className="mention-list needs-list">
               {(showAllNeeds ? needs : needs.slice(0, PREVIEW)).map(item => (
                 <li key={item.key}>
-                  <NeedRow item={item} onOpen={() => onSelect(item.personId)} />
+                  <NeedRow item={item} onOpen={() => item.kind === 'serve' ? onOpenAsk?.(item.planId) : onSelect(item.personId)} />
                 </li>
               ))}
             </ul>
           )}
         </section>
-
-        {/* Requests to serve that Planning Center sent me and I haven't
-            answered. Only shown when there's one; tapping opens the service. */}
-        {asks.length > 0 && (
-          <section className="home-section" id="home-serve">
-            <div className="home-section-head">
-              <h2>Asked to serve · {asks.length}</h2>
-            </div>
-            <ul className="mention-list needs-list">
-              {asks.map(a => (
-                <li key={a.memberId}>
-                  <button className="mention-row need-serve" onClick={() => onOpenAsk?.(a.planId)}>
-                    <CalendarCheck size={16} className="mention-row-icon" />
-                    <span className="mention-row-body">
-                      <span><b>{[a.team, a.position].filter(Boolean).join(' · ') || 'A YA team'}</b> on {dateTitle(a.startsAt)}</span>
-                      <span className="mention-row-quote">{timeOf(a.startsAt) ? `${timeOf(a.startsAt)} · ` : ''}Waiting on your answer in Planning Center</span>
-                    </span>
-                  </button>
-                </li>
-              ))}
-            </ul>
-          </section>
-        )}
 
         <div className="stat-grid">
           <button className="stat stat-amber" onClick={() => jump('home-waiting')}>
@@ -222,7 +199,8 @@ export default function HomeTab({
 
 const firstName = name => (name || 'Someone').split(' ')[0]
 
-// One row of "Needs you". Tapping it opens the guest.
+// One row of "Needs you". Tapping it opens the guest (or, for a request to
+// serve, that service's Team tab, where you can answer it).
 function NeedRow({ item, onOpen }) {
   const now = Date.now()
   const crew = CREW_LABEL[item.crew] || 'Needs a crew'
@@ -235,6 +213,10 @@ function NeedRow({ item, onOpen }) {
     sub = item.mine
       ? `You claimed them ${howLong(item.at, now)} ago and haven't texted yet`
       : `${crew} · waiting ${howLong(item.at, now)} for a claim`
+  } else if (item.kind === 'serve') {
+    Icon = CalendarCheck; tone = 'need-serve'; time = null
+    text = <>Asked to serve: <b>{[item.team, item.position].filter(Boolean).join(' · ') || 'a YA team'}</b></>
+    sub = `${dateTitle(item.startsAt)}${timeOf(item.startsAt) ? ` at ${timeOf(item.startsAt)}` : ''} · tap to answer`
   } else if (item.kind === 'mention') {
     text = <><b>{firstName(item.author)}</b> mentioned you on <b>{item.guest}</b></>
     sub = item.quote ? `“${item.quote}”` : null

@@ -3,24 +3,26 @@
 // written up in docs/needs-you.md; keep the two in step.
 //
 // Its row count is the same number as the app-icon badge: the guest cards here
-// are exactly the ones badgeCount() counts, and each unread entry (a mention,
-// or one guest's new crew notes) is one row and one badge.
+// are exactly the ones badgeCount() counts, each unread entry (a mention, or
+// one guest's new crew notes) is one row and one badge, and so is each request
+// to serve waiting on your answer.
 import { inCrew } from './badgeCount.js'
 import { isOverdue, overdueSince } from './overdue.js'
 
 // Order on Home: most urgent first.
-export const KIND_ORDER = ['overdue', 'mention', 'claimed', 'new', 'comment']
+export const KIND_ORDER = ['overdue', 'mention', 'serve', 'claimed', 'new', 'comment']
 
 const asc  = key => (a, b) => (a[key] || '').localeCompare(b[key] || '')
 const desc = key => (a, b) => (b[key] || '').localeCompare(a[key] || '')
 
 // cards:  open follow-up cards from /api/cards (with .person)
 // unread: /api/notes?mentions=1 entries ({ kind: 'mention' | 'comment', ... })
+// asks:   requests to serve waiting on my answer ({ memberId, planId, team, position, startsAt })
 // me:     the leader's full name (as written on claims); crew: Home's crew picker
 // now:    ms
 // → [{ key, kind, personId, guest, at, ...extra }] in display order
-export function needsYou({ cards = [], unread = [], me, crew = 'all', now = Date.now() }) {
-  const groups = { overdue: [], mention: [], claimed: [], new: [], comment: [] }
+export function needsYou({ cards = [], unread = [], asks = [], me, crew = 'all', now = Date.now() }) {
+  const groups = { overdue: [], mention: [], serve: [], claimed: [], new: [], comment: [] }
 
   for (const c of cards) {
     const mine = c.state === 'claimed' && !!me && c.claimedBy === me
@@ -42,8 +44,13 @@ export function needsYou({ cards = [], unread = [], me, crew = 'all', now = Date
     groups[kind].push({ ...u, key: `${kind}-${u.noteId}`, kind, personId: String(u.personId) })
   }
 
+  for (const a of asks) {
+    groups.serve.push({ ...a, key: `serve-${a.memberId}`, kind: 'serve', planId: String(a.planId), at: a.startsAt })
+  }
+
   groups.overdue.sort(asc('at'))     // waiting longest first
   groups.mention.sort(desc('at'))    // newest first
+  groups.serve.sort(asc('at'))       // soonest service first
   groups.claimed.sort(asc('at'))
   groups.new.sort(asc('at'))
   groups.comment.sort(desc('at'))
