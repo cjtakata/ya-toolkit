@@ -28,7 +28,7 @@ async function getJson(url) {
   return data
 }
 
-export default function ServicesTab({ active, serviceId, view = 'order', onOpenService, onBack, onView, onOpenPerson, onPullSearch, profileButton, currentUserId }) {
+export default function ServicesTab({ active, serviceId, view = 'order', onOpenService, onBack, onView, onOpenPerson, onPullSearch, profileButton, currentUserId, onAnswered }) {
   // Upcoming | Past. Each list loads the first time it's shown, then stays.
   const [when, setWhen]   = useState('upcoming')
   const [lists, setLists] = useState({ upcoming: null, past: null })
@@ -90,7 +90,8 @@ export default function ServicesTab({ active, serviceId, view = 'order', onOpenS
         <div ref={pageRef} data-no-swipe className={`services-pane services-page-pane${pushed && serviceId ? ' in' : ''}`}>
           <ServicePage key={pageId} id={pageId} summary={summary} view={pageView} onView={onView} onBack={onBack}
             onOpenPerson={onOpenPerson} onPullSearch={onPullSearch} profileButton={profileButton}
-            currentUserId={currentUserId} />
+            currentUserId={currentUserId}
+            onAnswered={() => { onAnswered?.(); loadList('upcoming', true).catch(() => {}) }} />
         </div>
       )}
     </div>
@@ -168,7 +169,7 @@ function ServiceRow({ s, past, onOpen }) {
   )
 }
 
-function ServicePage({ id, summary, view, onView, onBack, onOpenPerson, onPullSearch, profileButton, currentUserId }) {
+function ServicePage({ id, summary, view, onView, onBack, onOpenPerson, onPullSearch, profileButton, currentUserId, onAnswered }) {
   const [plan, setPlan] = useState(null)
   const [error, setError] = useState('')
   const load = useCallback((fresh = false) =>
@@ -257,7 +258,24 @@ function ServicePage({ id, summary, view, onView, onBack, onOpenPerson, onPullSe
   const startsAt = plan?.startsAt || summary?.startsAt
   const me = plan?.me || summary?.me
   const done = startsAt && new Date(startsAt) < new Date()
-  const sub = [timeOf(startsAt), me && `${done ? 'You were' : "You're"} on ${listOf(me.positions) || 'the team'}`].filter(Boolean).join(' · ')
+  const asked = !done && plan?.me?.asked?.length ? plan.me.asked : []
+  const onlyAsked = asked.length && !plan.me.confirmed && asked.length === plan.me.positions.length
+  const sub = [timeOf(startsAt), me && (onlyAsked
+    ? `You're asked for ${listOf(me.positions) || 'the team'}`
+    : `${done ? 'You were' : "You're"} on ${listOf(me.positions) || 'the team'}`)].filter(Boolean).join(' · ')
+
+  // Answer your own request to serve (Accept / Decline on the card below the title).
+  const answer = async (ask, response, reason = '') => {
+    const r = await fetch(`/api/meta?plan=${id}&member=${ask.memberId}&answer=${response}`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ reason }),
+    })
+    const data = await r.json().catch(() => ({}))
+    await load(true).catch(() => {})
+    onAnswered?.()
+    if (!r.ok) throw new Error(data.error || "Couldn't answer in Planning Center.")
+    const what = ask.position || ask.team || 'this service'
+    showToast({ kind: 'answer', text: response === 'accept' ? `You're on for ${what}` : `Declined ${what}` }, 5000)
+  }
 
   return (
     <div className="home-scroll" ref={ptr.ref}>
@@ -271,6 +289,8 @@ function ServicePage({ id, summary, view, onView, onBack, onOpenPerson, onPullSe
           <h1 className="section-title">{startsAt ? dateTitle(startsAt) : 'Service'}</h1>
           {sub && <p className="service-sub">{sub}</p>}
         </header>
+
+        {asked.map(a => <AskCard key={a.memberId} ask={a} onAnswer={answer} />)}
 
         <div className="range-tabs service-tabs" role="tablist" aria-label="Service">
           {['order', 'team'].map(v => (
@@ -309,6 +329,52 @@ function ServicePage({ id, summary, view, onView, onBack, onOpenPerson, onPullSe
         </div>
       )}
     </div>
+  )
+}
+
+// A request to serve waiting on your answer: Accept, or Decline with an
+// optional reason for your leader. Planning Center gets the answer as yours.
+function AskCard({ ask, onAnswer }) {
+  const [declining, setDeclining] = useState(false)
+  const [reason, setReason] = useState('')
+  const [busy, setBusy] = useState('')
+  const [err, setErr] = useState('')
+  const go = async response => {
+    if (busy) return
+    setBusy(response); setErr('')
+    try { await onAnswer(ask, response, response === 'decline' ? reason : '') }
+    catch (e) { setErr(e.message); setBusy('') }
+  }
+  const spot = [ask.team, ask.position].filter(Boolean).join(' · ') || 'This service'
+  return (
+    <section className="ask-card" aria-label="Request to serve">
+      <div className="ask-card-head">
+        <span className="ask-card-kicker">You're asked to serve</span>
+        <span className="ask-card-spot">{spot}</span>
+      </div>
+      {declining ? (
+        <>
+          <label className="ask-card-label" htmlFor={`why-${ask.memberId}`}>Reason for your leader (optional)</label>
+          <textarea id={`why-${ask.memberId}`} className="ask-card-reason" rows={2} maxLength={500}
+            value={reason} onChange={e => setReason(e.target.value)} placeholder="Out of town that week" />
+          <p className="ask-card-note">Planning Center tells your leader, and your team may ask someone else to cover it. You can't take a decline back here.</p>
+          <div className="ask-card-actions">
+            <button className="ask-btn" disabled={!!busy} onClick={() => setDeclining(false)}>Cancel</button>
+            <button className="ask-btn ask-btn-decline" disabled={!!busy} onClick={() => go('decline')}>
+              {busy === 'decline' ? 'Declining…' : 'Decline'}
+            </button>
+          </div>
+        </>
+      ) : (
+        <div className="ask-card-actions">
+          <button className="ask-btn" disabled={!!busy} onClick={() => setDeclining(true)}>Decline…</button>
+          <button className="ask-btn ask-btn-accept" disabled={!!busy} onClick={() => go('accept')}>
+            {busy === 'accept' ? 'Accepting…' : 'Accept'}
+          </button>
+        </div>
+      )}
+      {err && <p className="ask-card-error" role="alert">{err}</p>}
+    </section>
   )
 }
 

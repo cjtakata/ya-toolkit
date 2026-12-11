@@ -178,7 +178,7 @@ function AuthenticatedApp({ user, onUserChange, onLogout }) {
 
   // Requests to serve waiting on my answer: the upcoming YA services where
   // Planning Center has asked me and I haven't said yes or no (api/_lib/services.js,
-  // me.asked). Home lists them; the Services tab shows how many.
+  // me.asked). Home's "Needs you" lists them; the Services tab shows how many.
   const [asks, setAsks] = useState([])
   const loadAsks = useCallback((fresh = false) => fetch('/api/meta?services=1' + (fresh ? '&fresh=1' : ''))
     .then(r => (r.ok ? r.json() : Promise.reject(new Error('services'))))
@@ -391,12 +391,13 @@ function AuthenticatedApp({ user, onUserChange, onLogout }) {
   const waitingCount = useMemo(() => currentCards.filter(c =>
     c.state === 'waiting' && inCrew(c, myCrew)).length, [currentCards, myCrew])
 
-  // App-icon badge: guests waiting on me + unread mentions and crew notes, the
-  // same number as Home's "Needs you" (and the rule the server uses in pushes).
+  // App-icon badge: guests waiting on me + unread mentions and crew notes +
+  // requests to serve waiting on my answer, the same number as Home's "Needs
+  // you" (and the rule the server uses in pushes).
   useEffect(() => {
     if (cardsLoading || cardsError) return
-    setIconBadge(badgeCount(currentCards, { crew: myCrew, me: currentUser }) + mentions.length)
-  }, [currentCards, myCrew, currentUser, cardsLoading, cardsError, mentions])
+    setIconBadge(badgeCount(currentCards, { crew: myCrew, me: currentUser }) + mentions.length + asks.length)
+  }, [currentCards, myCrew, currentUser, cardsLoading, cardsError, mentions, asks])
 
   // Opening a guest marks my mentions and crew notes about them as read.
   useEffect(() => {
@@ -541,6 +542,7 @@ function AuthenticatedApp({ user, onUserChange, onLogout }) {
             serviceId={service?.id || null}
             view={service?.view || 'order'}
             onOpenService={id => setService({ id, view: 'order' })}
+            onAnswered={() => loadAsks(true).catch(() => {})}
             onBack={closeService}
             onView={v => setService(prev => prev && { ...prev, view: v })}
             onOpenPerson={openServicePerson}
