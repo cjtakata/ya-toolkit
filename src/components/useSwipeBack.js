@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react'
-import { blocksSwipe, LOCK, RATIO, EDGE } from './useSwipeTabs.js'
+import { blocksSwipe, LOCK, RATIO } from './useSwipeTabs.js'
 
 // Swipe right on a pushed page (a service) to go back to the list under it,
 // like an iPhone app. The page follows the finger and the list eases back in
@@ -22,10 +22,7 @@ const CURVE = 'cubic-bezier(.22,.8,.24,1)'   // same as .services-pane
 
 const clamp = (x, lo, hi) => Math.max(lo, Math.min(hi, x))
 const reducedMotion = () => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
-// A home-screen web app has no browser back swipe at the left edge, so the
-// whole width is ours there. In Safari the edge stays Safari's.
-const standalone = () =>
-  window.matchMedia?.('(display-mode: standalone)').matches || window.navigator.standalone === true
+// Works from the left edge too: iPhone's own edge swipe is off (blockEdgeSwipe.js).
 
 export default function useSwipeBack({ pageRef, listRef, onBack, mounted, enabled = true }) {
   const live = useRef(null)
@@ -62,7 +59,6 @@ export default function useSwipeBack({ pageRef, listRef, onBack, mounted, enable
       g = null
       if (e.touches.length !== 1 || !live.current.enabled) return
       const t = e.touches[0]
-      if (t.clientX < EDGE && !standalone()) return
       if (blocksSwipe(e.target, page)) return
       g = { x: t.clientX, y: t.clientY, dir: null, p: 0, v: 0, lastX: t.clientX, lastT: e.timeStamp }
     }
