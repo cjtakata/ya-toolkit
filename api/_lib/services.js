@@ -1,6 +1,6 @@
 // Planning Center Services, read-only, for the Services tab.
 //
-//   upcomingServices(userId) → [{ id, startsAt, title, scheduled, confirmed, open, me }]
+//   upcomingServices(userId, 'upcoming' | 'past') → [{ id, startsAt, title, scheduled, confirmed, open, me }]
 //   serviceDetail(planId, userId) → { id, startsAt, endsAt, times, sections, team, needed, people }
 //
 // Nothing here writes to Planning Center. Plans come from the one service type
@@ -12,6 +12,7 @@ import { MINISTRY } from '../../ministry.config.js'
 const TYPE = () => MINISTRY.pco.services.serviceType
 const base = () => `/services/v2/service_types/${TYPE()}`
 const UPCOMING = 8     // how many upcoming plans the list shows
+const PAST = 10        // how many past plans, newest first
 
 // The plan's main service time: a "service" time that isn't the rehearsal.
 // (PCO lists rehearsal as a service time on this plan.) Falls back to the
@@ -75,8 +76,12 @@ const myRole = (members, userId) => {
   return mine.length ? { positions: mine.map(m => m.position).filter(Boolean), confirmed: mine.every(m => m.status === 'confirmed') } : null
 }
 
-export async function upcomingServices(userId) {
-  const page = await pcoFetch(`${base()}/plans?filter=future&order=sort_date&include=plan_times&per_page=${UPCOMING}`)
+// when: 'upcoming' (next few, soonest first) or 'past' (last few, newest first)
+export async function upcomingServices(userId, when = 'upcoming') {
+  const query = when === 'past'
+    ? `filter=past&order=-sort_date&per_page=${PAST}`
+    : `filter=future&order=sort_date&per_page=${UPCOMING}`
+  const page = await pcoFetch(`${base()}/plans?${query}&include=plan_times`)
   const plans = page.data || [], included = page.included || []
   return Promise.all(plans.map(async p => {
     const members = await roster(p.id).catch(() => [])

@@ -8,6 +8,7 @@ import { upcomingServices, serviceDetail } from './_lib/services.js'
 // The Services tab reads through here too, so the app keeps to Vercel Hobby's
 // 12 serverless functions (api/_lib/services.js; read-only):
 // GET /api/meta?services=1[&fresh=1]  → upcoming YA services
+// GET /api/meta?services=past[&fresh=1] → the last 10, newest first
 // GET /api/meta?plan=<id>[&fresh=1]   → one service: order, team, open spots
 const SERVICES_MS = 60_000
 const _services = new Map()   // key → { at, data }
@@ -30,7 +31,9 @@ export default async function handler(req, res) {
     try {
       const data = plan
         ? await cached(`plan:${plan}:${user.id}`, !!fresh, () => serviceDetail(String(plan), user.id))
-        : await cached(`list:${user.id}`, !!fresh, () => upcomingServices(user.id))
+        : services === 'past'
+          ? await cached(`past:${user.id}`, !!fresh, () => upcomingServices(user.id, 'past'))
+          : await cached(`list:${user.id}`, !!fresh, () => upcomingServices(user.id))
       return res.json(data)
     } catch (err) {
       console.error('meta.js services error:', err)

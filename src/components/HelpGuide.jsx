@@ -212,12 +212,12 @@ export default function HelpGuide({ isAdmin = false }) {
         <ul className="help-card help-list">
           <li><b>Notifications:</b> in Profile, tap <b>Turn on notifications</b> to get a notification on your phone when a new guest comes in for your crew, or someone @mentions you or your crew. The app icon also shows a number: guests in your crew not claimed yet, plus guests you've claimed but not texted. On iPhone this works from the home-screen app (see below).</li>
           <li><b>Put it on your home screen:</b> in Safari, tap <Share size={13} /> Share, then <b>Add to Home Screen</b>. It opens like an app and stays signed in for 30 days.</li>
-          <li><b>Profile</b> (your photo in the top-right corner): add a photo and nickname, pick your crew (Home and People focus on it), and edit the text message you send guests.</li>
-          <li><b>Services tab:</b> upcoming YA services from Planning Center. Tap one to see its order of service and who's serving; tap a name to open their profile. It's read-only: scheduling still happens in Planning Center.</li>
+          <li><b>Profile</b> (the last tab at the bottom): add a photo and nickname, pick your crew (Home and People focus on it), and edit the text message you send guests.</li>
+          <li><b>Services tab:</b> YA services from Planning Center, upcoming or past. Tap one to see its order of service and who's serving; tap a name to open their profile. It's read-only: scheduling still happens in Planning Center.</li>
           <li><b>People tab:</b> the full YA list, with search and filters. Archived people are hidden unless you filter for them. “Last checked in” shows who came in the last 30 days, 2 months or 3 months.</li>
           <li><b>Copy Link</b> on a guest's page gives you a link to send another leader.</li>
           <li><b>What gets saved when you text?</b> Only that you texted and when. Your message itself stays on your phone.</li>
-          <li><b>Pull down</b> on Home or People to refresh. <b>Swipe</b> left or right to move between Home, People and Services.</li>
+          <li><b>Pull down</b> on Home or People to refresh. <b>Swipe</b> left or right to move between Home, People, Services and Profile.</li>
           <li><b>Can't sign in?</b> Use the exact email on your Planning Center profile, and check spam for the code. Only people marked <b>Leader</b> can sign in.</li>
         </ul>
       </section>
