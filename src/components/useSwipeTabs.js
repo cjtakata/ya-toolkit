@@ -20,13 +20,12 @@ import { useEffect, useRef } from 'react'
 //   glides there over 340–460ms, leaving at the finger's own speed.
 //
 // Gestures that start on a text field, inside anything that scrolls sideways,
-// on [data-no-swipe], or right at the screen's edge (Safari's own back swipe)
-// are left alone.
+// or on [data-no-swipe] are left alone. They work from the screen's edge too:
+// iPhone's own edge swipe is turned off (blockEdgeSwipe.js).
 export const LOCK   = 6       // px of movement before deciding sideways vs. up/down
 export const RATIO  = 1.15    // sideways must beat vertical by this much
 const BIAS   = 0.15    // with round(): a drag of ~35% of the width switches tabs…
 const FLICK  = 0.3     // …and so does a flick this fast, in px/ms
-export const EDGE   = 16      // px at each screen edge reserved for the browser
 // Release: a decelerating glide (ease-out-quint shape) that starts at the
 // finger's speed. A flick carries straight in; a slow release eases in and out.
 const GLIDE_MIN = 340, GLIDE_MAX = 460   // ms; never shorter, so small distances don't snap
@@ -95,7 +94,6 @@ export default function useSwipeTabs({ tabs, tab, onSwipe, enabled = true }) {
       g = null
       if (e.touches.length !== 1) return
       const t = e.touches[0]
-      if (t.clientX < EDGE || t.clientX > window.innerWidth - EDGE) return
       if (!e.target.closest?.('.tab-view') || blocksSwipe(e.target, root)) return
       g = { x: t.clientX, y: t.clientY, dir: null, pos: 0, v: 0, lastX: t.clientX, lastT: e.timeStamp }
     }
