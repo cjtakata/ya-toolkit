@@ -1505,8 +1505,15 @@ a.notif-go { text-decoration: none; }
 .service-section + .service-section { margin-top: 24px; }
 .service-counts { font-size: var(--fs-subhead); color: var(--muted); margin-bottom: 20px; }
 
-.order-item { display: flex; align-items: flex-start; gap: 12px; padding: 9px 12px; border-radius: var(--r-md); }
-.order-song { background: var(--primary-light); }
+.order-item {
+  display: flex; align-items: flex-start; gap: 12px; padding: 9px 12px; border-radius: var(--r-md);
+  width: 100%; border: none; background: none; font-family: inherit; color: var(--text); text-align: left;
+  cursor: pointer; -webkit-tap-highlight-color: transparent;
+}
+.order-item:hover, .order-item:active { background: var(--bg); }
+.order-song:hover, .order-song:active { background: var(--primary-soft); }
+.order-main > span { display: block; }
+.order-song, .order-song:focus { background: var(--primary-light); }
 .order-time {
   width: 40px; flex-shrink: 0; padding-top: 2px; font-size: var(--fs-footnote); font-weight: var(--fw-semibold);
   color: var(--muted); font-variant-numeric: tabular-nums;
@@ -1546,3 +1553,87 @@ button.team-row:hover, button.team-row:active { background: var(--bg); }
 }
 .needed-chip span { font-weight: var(--fw-regular); color: var(--muted); }
 .services-when { margin-bottom: 14px; }
+
+/* ── A service order item in a sheet (ServiceItemSheet.jsx) ── */
+.item-sheet-head {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  padding: 2px 0 12px; position: sticky; top: 0; z-index: 1; background: var(--bg);
+}
+.item-sheet-title {
+  flex: 1; min-width: 0; text-align: center; font-size: var(--fs-headline); font-weight: var(--fw-semibold);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.item-sheet-btn, .item-sheet-btn-space { min-width: 64px; }
+.item-sheet-btn {
+  border: none; background: none; cursor: pointer; font-family: inherit; padding: 6px 0;
+  font-size: var(--fs-body); font-weight: var(--fw-semibold); color: var(--primary); text-align: left;
+  -webkit-tap-highlight-color: transparent;
+}
+.item-sheet-head .item-sheet-btn:last-child { text-align: right; }
+.item-sheet-btn.bold { font-weight: var(--fw-bold); }
+.item-sheet-btn.danger { color: var(--red-ink); }
+.item-sheet-btn:disabled { opacity: .5; cursor: default; }
+.item-sheet-confirm {
+  display: flex; flex-direction: column; gap: 6px; margin-bottom: 12px; padding: 12px 14px;
+  border-radius: var(--r-md); background: var(--amber-bg); border: 1px solid var(--amber-line); font-size: var(--fs-subhead);
+}
+.item-sheet-confirm div { display: flex; justify-content: flex-end; gap: 18px; }
+.item-sheet-confirm .item-sheet-btn { min-width: 0; }
+.item-sheet-error { margin-bottom: 12px; }
+.item-sheet-body { display: flex; flex-direction: column; gap: 18px; padding-bottom: 8px; }
+.item-sheet-song { margin: -4px 0 0; text-align: center; font-size: var(--fs-subhead); color: var(--primary-ink); }
+.item-facts { background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-lg); }
+.item-fact { display: flex; justify-content: space-between; gap: 16px; padding: 12px 14px; font-size: 15px; }
+.item-fact + .item-fact { border-top: 1px solid var(--border); }
+.item-fact span:first-child { color: var(--muted); flex-shrink: 0; }
+.item-fact span:last-child { font-weight: var(--fw-semibold); text-align: right; white-space: pre-line; }
+.item-label {
+  display: block; margin: 0 0 6px 4px; font-size: var(--fs-caption); font-weight: var(--fw-bold);
+  text-transform: uppercase; letter-spacing: .06em; color: var(--muted);
+}
+.item-note-full {
+  background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-lg); padding: 12px 14px;
+  font-size: 15px; line-height: 1.4; white-space: pre-line; overflow-wrap: anywhere;
+}
+.item-viewonly { display: flex; align-items: flex-start; gap: 8px; font-size: var(--fs-footnote); color: var(--muted); }
+.item-viewonly svg { flex-shrink: 0; margin-top: 1px; }
+.item-field {
+  width: 100%; border: 1px solid var(--border); border-radius: var(--r-md); background: var(--surface);
+  padding: 11px 12px; font-family: inherit; font-size: 16px; color: var(--text); line-height: 1.35;
+}
+textarea.item-field { resize: vertical; min-height: 96px; }
+.item-field:focus { outline: none; border-color: var(--primary); box-shadow: 0 0 0 3px var(--primary-soft); }
+.item-field::placeholder { color: var(--muted); }
+.item-readonly { padding: 11px 12px; border-radius: var(--r-md); background: var(--surface); border: 1px solid var(--border); font-size: 16px; }
+.item-readonly span { display: block; margin-top: 2px; font-size: var(--fs-footnote); color: var(--muted); }
+.item-stepper {
+  display: flex; align-items: center; justify-content: space-between; padding: 5px;
+  background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-md);
+}
+.item-stepper button {
+  width: 48px; height: 38px; display: flex; align-items: center; justify-content: center;
+  border: none; border-radius: var(--r-sm); background: #f1f3f8; color: var(--text); cursor: pointer;
+}
+.item-stepper button:disabled { opacity: .4; cursor: default; }
+.item-stepper-val { font-size: var(--fs-body); font-weight: var(--fw-bold); font-variant-numeric: tabular-nums; }
+.item-hint { margin: 6px 0 0 4px; font-size: var(--fs-footnote); color: var(--amber-ink); }
+.item-sub { margin: 6px 0 0 4px; font-size: var(--fs-footnote); color: var(--muted); }
+.item-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.item-chip {
+  border: 1px solid var(--border); background: var(--surface); border-radius: var(--r-pill); padding: 7px 12px;
+  font-family: inherit; font-size: var(--fs-footnote); font-weight: var(--fw-semibold); color: var(--text); cursor: pointer;
+}
+.item-chip.on { background: var(--primary-light); border-color: var(--primary-line); color: var(--primary-ink); }
+/* "Saved … · Undo", above the tab bar, after a save */
+.service-toast {
+  position: absolute; left: 16px; right: 16px; z-index: 5; max-width: 608px; margin: 0 auto;
+  bottom: calc(64px + var(--tabbar-gap) + 12px);
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  padding: 12px 14px; border-radius: var(--r-lg); background: var(--text); color: #fff;
+  font-size: var(--fs-subhead); box-shadow: 0 8px 24px rgba(0,0,0,.2);
+}
+.service-toast span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.service-toast button {
+  flex-shrink: 0; border: none; background: none; cursor: pointer; font-family: inherit;
+  font-size: var(--fs-subhead); font-weight: var(--fw-bold); color: var(--primary-line); padding: 4px 0 4px 8px;
+}

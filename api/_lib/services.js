@@ -2,10 +2,13 @@
 //
 //   upcomingServices(userId, 'upcoming' | 'past') → [{ id, startsAt, title, scheduled, confirmed, open, me }]
 //   serviceDetail(planId, userId) → { id, startsAt, endsAt, times, sections, team, needed, people }
+//   canEditServices(user) → may this person change a service order from the Toolkit
+//   updateItem(planId, itemId, changes, before) → saves one item's details
 //
-// Nothing here writes to Planning Center. Plans come from the one service type
+// The only write is updateItem: one service order item's title, length, notes
+// (its description) and "Person" note. Plans come from the one service type
 // in ministry.config.js (MINISTRY.pco.services.serviceType).
-import { pcoFetch, pcoFetchAll } from './pco.js'
+import { pcoFetch, pcoFetchAll, authHeader } from './pco.js'
 import { peopleById } from './person.js'
 import { MINISTRY } from '../../ministry.config.js'
 
@@ -101,10 +104,21 @@ export async function upcomingServices(userId, when = 'upcoming') {
 
 // "4:00-4:15" style notes and long descriptions stay as written; the app
 // shows the first lines.
+// The item's notes by category ("Person", "Band", …). The Person note is who
+// leads the item; the app edits that one and shows the others as they are.
+export function itemNotesOf(i, included = []) {
+  const ids = new Set((i.relationships?.item_notes?.data || []).map(n => n.id))
+  return included.filter(x => x.type === 'ItemNote' && ids.has(x.id))
+    .map(n => ({ id: n.id, category: n.attributes.category_name || '', content: (n.attributes.content || '').trim() }))
+}
+const isPersonNote = n => /^person$/i.test(n.category.trim())
+
 function shapeItem(i, included) {
   const a = i.attributes
   const arrangementId = i.relationships?.arrangement?.data?.id
   const arrangement = arrangementId && included.find(x => x.type === 'Arrangement' && x.id === arrangementId)
+  const notes = itemNotesOf(i, included)
+  const person = notes.find(isPersonNote)
   return {
     id:       i.id,
     type:     a.item_type,                 // song · header · item · media
@@ -114,6 +128,8 @@ function shapeItem(i, included) {
     length:   a.length || 0,               // seconds
     position: a.service_position,          // pre · during · post
     arrangement: arrangement?.attributes?.name || null,
+    person:   person?.content || '',       // the "Person" item note: who leads it
+    otherNotes: notes.filter(n => !isPersonNote(n) && n.content).map(n => ({ category: n.category, content: n.content })),
   }
 }
 
@@ -137,11 +153,11 @@ export function buildSections(items, startsAt) {
   return sections.filter(s => s.items.length)
 }
 
-export async function serviceDetail(planId, userId) {
+export async function serviceDetail(planId, userId, canEdit = false) {
   if (!/^\d+$/.test(String(planId))) throw new Error('bad plan')
   const [planRes, itemsRes, members, needed] = await Promise.all([
     pcoFetch(`${base()}/plans/${planId}?include=plan_times`),
-    pcoFetchAll(`${base()}/plans/${planId}/items?include=arrangement&per_page=100`),
+    pcoFetchAll(`${base()}/plans/${planId}/items?include=arrangement,item_notes&per_page=100`),
     roster(planId),
     neededPositions(planId),
   ])
@@ -162,6 +178,7 @@ export async function serviceDetail(planId, userId) {
     ...main,
     title:     plan.attributes.title || plan.attributes.series_title || '',
     canViewOrder: plan.attributes.can_view_order !== false,
+    canEdit:   !!canEdit,
     times:     times.map(t => ({ name: t.attributes.name || '', type: t.attributes.time_type, startsAt: t.attributes.starts_at, endsAt: t.attributes.ends_at })),
     sections:  buildSections(items, main.startsAt),
     team:      members.sort((a, b) => a.teamSeq - b.teamSeq || a.team.localeCompare(b.team)),
@@ -170,4 +187,109 @@ export async function serviceDetail(planId, userId) {
     people,
     pcoUrl:    plan.links?.html || null,
   }
+}
+
+// ── Editing one item ───────────────────────────────────────────────
+// Who may edit: Toolkit admins, and leaders whose own Planning Center Services
+// permission is Editor or Administrator (the levels that can edit a service
+// order in Planning Center). Viewers never can. Writes go through the
+// Toolkit's own Planning Center connection.
+const EDIT_MS = 5 * 60_000
+const _editors = new Map()   // pcoId → { at, ok }
+export async function canEditServices(user, admin = false) {
+  if (!user || user.role === 'viewer') return false
+  if (admin) return true
+  const id = String(user.id)
+  const hit = _editors.get(id)
+  if (hit && Date.now() - hit.at < EDIT_MS) return hit.ok
+  let ok = false
+  try {
+    const { data } = await pcoFetch(`/services/v2/people/${id}`)
+    ok = /^(editor|administrator)$/i.test(String(data?.attributes?.permissions || '').trim())
+  } catch { ok = false }   // not in Services, or Planning Center didn't answer
+  _editors.set(id, { at: Date.now(), ok })
+  return ok
+}
+
+let _personCategory = null   // { at, id }
+async function personCategoryId() {
+  if (_personCategory && Date.now() - _personCategory.at < 60 * 60_000) return _personCategory.id
+  const { data } = await pcoFetchAll(`${base()}/item_note_categories?per_page=100`)
+  const cat = data.find(c => /^person$/i.test(String(c.attributes?.name || '').trim()))
+  _personCategory = { at: Date.now(), id: cat?.id || null }
+  return _personCategory.id
+}
+
+// DELETE answers 204 with no body, which pcoFetch would try to read as JSON.
+async function pcoDelete(path) {
+  const url = `https://api.planningcenteronline.com${path}`
+  const r = await fetch(url, { method: 'DELETE', headers: { Authorization: authHeader() } })
+  if (!r.ok) throw new Error(`PCO ${r.status} ${url}: ${(await r.text()).slice(0, 300)}`)
+}
+
+const MAX_LENGTH = 6 * 60 * 60   // seconds; 6 hours is plenty for one item
+const clean = (v, max) => String(v ?? '').replace(/\r\n?/g, '\n').trim().slice(0, max)
+
+// changes and before: { title, length (seconds), note, person }. `before` is
+// what the app showed; if Planning Center has changed since, nothing is saved
+// and this throws 'changed' so the app can show the newer version.
+export async function updateItem(planId, itemId, changes = {}, before = null) {
+  if (!/^\d+$/.test(String(planId)) || !/^\d+$/.test(String(itemId))) throw new Error('bad item')
+  const path = `${base()}/plans/${planId}/items/${itemId}`
+  const res = await pcoFetch(`${path}?include=item_notes`)
+  const item = res.data
+  if (!item || item.attributes.item_type === 'header') throw new Error('bad item')
+  const notes = itemNotesOf(item, res.included || [])
+  const personNote = notes.find(isPersonNote) || null
+  const now = {
+    title:  item.attributes.title || '',
+    length: item.attributes.length || 0,
+    note:   (item.attributes.description || '').trim(),
+    person: personNote?.content || '',
+  }
+  if (before) {
+    const same = (k, a, b) => k === 'length' ? Number(a) === Number(b) : clean(a, 5000) === clean(b, 5000)
+    if (!['title', 'length', 'note', 'person'].every(k => !(k in before) || same(k, before[k], now[k]))) {
+      throw new Error('changed')
+    }
+  }
+
+  const attrs = {}
+  if ('title' in changes && item.attributes.item_type !== 'song') {
+    const t = clean(changes.title, 200)
+    if (!t) throw new Error('needs title')
+    if (t !== now.title) attrs.title = t
+  }
+  if ('length' in changes) {
+    const l = Math.round(Number(changes.length))
+    if (!Number.isFinite(l) || l < 0 || l > MAX_LENGTH) throw new Error('bad length')
+    if (l !== now.length) attrs.length = l
+  }
+  if ('note' in changes) {
+    const d = clean(changes.note, 5000)
+    if (d !== now.note) attrs.description = d
+  }
+  if (Object.keys(attrs).length) {
+    await pcoFetch(path, { method: 'PATCH', body: JSON.stringify({ data: { type: 'Item', id: String(itemId), attributes: attrs } }) })
+  }
+
+  if ('person' in changes) {
+    const p = clean(changes.person, 500)
+    if (p !== now.person) {
+      if (personNote && !p) {
+        await pcoDelete(`${path}/item_notes/${personNote.id}`)
+      } else if (personNote) {
+        await pcoFetch(`${path}/item_notes/${personNote.id}`, {
+          method: 'PATCH', body: JSON.stringify({ data: { type: 'ItemNote', id: personNote.id, attributes: { content: p } } }),
+        })
+      } else if (p) {
+        const categoryId = await personCategoryId()
+        if (!categoryId) throw new Error('no person category')
+        await pcoFetch(`${path}/item_notes`, {
+          method: 'POST', body: JSON.stringify({ data: { type: 'ItemNote', attributes: { content: p, item_note_category_id: categoryId } } }),
+        })
+      }
+    }
+  }
+  return { saved: true }
 }
