@@ -217,7 +217,7 @@ export default function HelpGuide({ isAdmin = false }) {
           <li><b>People tab:</b> the full YA list, with search and filters. Archived people are hidden unless you filter for them. “Last checked in” shows who came in the last 30 days, 2 months or 3 months.</li>
           <li><b>Copy Link</b> on a guest's page gives you a link to send another leader.</li>
           <li><b>What gets saved when you text?</b> Only that you texted and when. Your message itself stays on your phone.</li>
-          <li><b>Pull down</b> on Home or People to refresh. <b>Swipe</b> left or right to move between Home, People, Services and Profile.</li>
+          <li><b>Pull down</b> on Home or People to refresh. <b>Swipe</b> left or right to move between Home, People, Services and Profile. On a service, <b>swipe right</b> to go back to the list.</li>
           <li><b>Can't sign in?</b> Use the exact email on your Planning Center profile, and check spam for the code. Only people marked <b>Leader</b> can sign in.</li>
         </ul>
       </section>
