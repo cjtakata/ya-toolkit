@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { ChevronLeft, ChevronRight, RefreshCw, CalendarX } from 'lucide-react'
+import { ChevronLeft, ChevronRight, RefreshCw, CalendarX, Plus } from 'lucide-react'
 import usePullToRefresh from './usePullToRefresh.jsx'
 import useSwipeBack from './useSwipeBack.js'
 import Avatar from './Avatar.jsx'
@@ -9,7 +9,9 @@ import { weekdayOf, monthOf, dayOf, dateTitle, timeOf, shortTime, minutes, listO
 // Services tab (from Planning Center Services):
 //   the list of upcoming (or the last 10 past) YA services, and a full page for one service with
 //   Order and Team tabs. Tapping an order item opens it in a sheet; Services
-//   editors can edit its details there (ServiceItemSheet.jsx), with Undo. The page replaces the list inside this tab, so the
+//   editors can edit its details there (ServiceItemSheet.jsx), with Undo, add
+//   a new item below it or at the end of the order, and delete it (after a
+//   confirm, since Planning Center can't bring it back). The page replaces the list inside this tab, so the
 //   tab bar stays, and "< Services" goes back. Tapping someone on Team opens
 //   their profile sheet like anywhere else in the app.
 // Data: /api/meta?services=1 (or =past) and /api/meta?plan=<id> (api/_lib/services.js).
@@ -171,18 +173,23 @@ function ServicePage({ id, summary, view, onView, onBack, onOpenPerson, onPullSe
   useEffect(() => { load().catch(() => {}) }, [load])
   const ptr = usePullToRefresh(() => load(true), onPullSearch)
 
-  // The item open in the sheet, and the last save (for Undo).
+  // The item open in the sheet (or a new one being added), and the last
+  // change (for Undo).
   const [itemId, setItemId] = useState(null)
-  const [undo, setUndo] = useState(null)   // { itemId, title, back, current }
+  const [adding, setAdding] = useState(null)   // { afterId, afterTitle } while adding
+  const [undo, setUndo] = useState(null)       // { kind, itemId, title, back, current, busy, error }
   const undoTimer = useRef(null)
   useEffect(() => () => clearTimeout(undoTimer.current), [])
   const items = plan ? plan.sections.flatMap(sec => sec.items) : []
-  const openItem = items.find(it => it.id === itemId) || null
+  const openItem = adding
+    ? { id: `new:${adding.afterId || 'end'}`, isNew: true, type: 'item', title: '', length: 0, note: '', person: '', at: null, ...adding }
+    : items.find(it => it.id === itemId) || null
+  const closeSheet = () => { setItemId(null); setAdding(null) }
 
-  const saveItem = async (it, changes, before) => {
-    const r = await fetch(`/api/meta?plan=${id}&item=${it.id}`, {
-      method: 'PATCH', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ changes, before }),
+  // One write to Planning Center through /api/meta; the page reloads after.
+  const send = async (method, itemPart, body) => {
+    const r = await fetch(`/api/meta?plan=${id}${itemPart ? `&item=${itemPart}` : ''}`, {
+      method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
     })
     const data = await r.json().catch(() => ({}))
     if (r.status === 409) await load(true).catch(() => {})
@@ -190,20 +197,36 @@ function ServicePage({ id, summary, view, onView, onBack, onOpenPerson, onPullSe
     await load(true).catch(() => {})
     return data
   }
-  const onSaved = (it, changes, before) => {
+  const saveItem = (it, changes, before) => it.isNew
+    ? send('POST', null, { fields: changes, afterId: it.afterId || null })
+    : send('PATCH', it.id, { changes, before })
+  const deleteItem = it => send('DELETE', it.id, { before: { title: it.title } })
+
+  const showToast = (t, ms = 8000) => {
     clearTimeout(undoTimer.current)
+    setUndo({ error: '', ...t })
+    undoTimer.current = setTimeout(() => setUndo(null), ms)
+  }
+  const onSaved = (it, changes, before, result) => {
+    if (it.isNew) {
+      // Undo removes the item just added.
+      showToast({ kind: 'add', itemId: result?.id, title: changes.title, text: `Added ${changes.title}` })
+      return
+    }
     // Undo puts back the fields that changed, if nobody has changed them since.
     const back = Object.fromEntries(Object.keys(changes).map(k => [k, before[k]]))
     const current = { ...before, ...changes }
-    setUndo({ itemId: it.id, title: changes.title || it.title, back, current, error: '' })
-    undoTimer.current = setTimeout(() => setUndo(null), 8000)
+    const title = changes.title || it.title
+    showToast({ kind: 'edit', itemId: it.id, title, back, current, text: `Saved ${title} to Planning Center` })
   }
+  const onDeleted = it => showToast({ kind: 'delete', title: it.title, text: `Deleted ${it.title}` }, 5000)
   const doUndo = async () => {
-    if (!undo || undo.busy) return
+    if (!undo || undo.busy || !undo.itemId) return
     clearTimeout(undoTimer.current)
     setUndo(u => ({ ...u, busy: true }))
     try {
-      await saveItem({ id: undo.itemId }, undo.back, undo.current)
+      if (undo.kind === 'add') await send('DELETE', undo.itemId, { before: { title: undo.title } })
+      else await send('PATCH', undo.itemId, { changes: undo.back, before: undo.current })
       setUndo(null)
     } catch (e) {
       setUndo(u => ({ ...u, busy: false, error: e.message }))
@@ -249,27 +272,36 @@ function ServicePage({ id, summary, view, onView, onBack, onOpenPerson, onPullSe
           ) : view === 'team' ? (
             <TeamView plan={plan} onOpenPerson={onOpenPerson} currentUserId={currentUserId} />
           ) : (
-            <OrderView plan={plan} onOpenItem={setItemId} />
+            <OrderView plan={plan} onOpenItem={setItemId}
+              onAdd={() => { const last = items[items.length - 1]; setAdding({ afterId: last?.id || null, afterTitle: last?.title || '' }) }} />
           )}
         </div>
       </div>
       <ItemSheet item={openItem} plan={plan} canEdit={!!plan?.canEdit}
-        onClose={() => setItemId(null)} onSave={saveItem} onSaved={onSaved} />
+        onClose={closeSheet} onSave={saveItem} onSaved={onSaved}
+        onDelete={deleteItem} onDeleted={onDeleted}
+        onAddBelow={it => { setItemId(null); setAdding({ afterId: it.id, afterTitle: it.title }) }} />
       {undo && (
         <div className="service-toast" role="status">
-          <span>{undo.error || (undo.busy ? 'Undoing…' : `Saved ${undo.title} to Planning Center`)}</span>
-          {!undo.error && !undo.busy && <button onClick={doUndo}>Undo</button>}
+          <span>{undo.error || (undo.busy ? 'Undoing…' : undo.text)}</span>
+          {!undo.error && !undo.busy && undo.itemId && undo.kind !== 'delete' && <button onClick={doUndo}>Undo</button>}
         </div>
       )}
     </div>
   )
 }
 
-function OrderView({ plan, onOpenItem }) {
+function OrderView({ plan, onOpenItem, onAdd }) {
+  const add = plan.canEdit && plan.canViewOrder && (
+    <button className="order-add" onClick={onAdd}><Plus size={17} strokeWidth={2.4} />Add item</button>
+  )
   if (!plan.canViewOrder || !plan.sections.length) {
-    return <div className="home-empty home-empty-quiet"><div><span>No order of service for this one yet.</span></div></div>
+    return <>
+      <div className="home-empty home-empty-quiet"><div><span>No order of service for this one yet.</span></div></div>
+      {add}
+    </>
   }
-  return plan.sections.map((sec, i) => {
+  return <>{plan.sections.map((sec, i) => {
     const timed = sec.items.some(it => it.at)
     const first = sec.items.find(it => it.at)
     return (
@@ -282,7 +314,7 @@ function OrderView({ plan, onOpenItem }) {
         </div>
       </section>
     )
-  })
+  })}{add}</>
 }
 
 function OrderItem({ it, timed, onOpen }) {
