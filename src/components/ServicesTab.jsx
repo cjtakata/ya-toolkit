@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { ChevronLeft, ChevronRight, RefreshCw, CalendarX } from 'lucide-react'
 import usePullToRefresh from './usePullToRefresh.jsx'
+import useSwipeBack from './useSwipeBack.js'
 import Avatar from './Avatar.jsx'
 import { weekdayOf, monthOf, dayOf, dateTitle, timeOf, shortTime, minutes, listOf } from './servicesFormat.js'
 
@@ -61,19 +62,25 @@ export default function ServicesTab({ active, serviceId, view = 'order', onOpenS
   if (serviceId) lastView.current = view
   const pageView = serviceId ? view : lastView.current
 
+  // Swipe right on the page to go back to the list (the tab-bar swipe skips
+  // the page: data-no-swipe). Left on the page does nothing.
+  const pageRef = useRef(null)
+  const listRef = useRef(null)
+  useSwipeBack({ pageRef, listRef, onBack, mounted: pageId, enabled: !!serviceId })
+
   const summary = [...(lists.upcoming || []), ...(lists.past || [])].find(s => s.id === pageId) || null
 
   return (
     <div className="services-stack">
       {/* The list stays mounted under the page so it keeps its scroll spot. */}
-      <div className={`services-pane services-list-pane${pushed ? ' pushed' : ''}`} aria-hidden={pushed || undefined}>
+      <div ref={listRef} className={`services-pane services-list-pane${pushed ? ' pushed' : ''}`} aria-hidden={pushed || undefined}>
         <ServiceList when={when} onWhen={setWhen} list={lists[when]} error={errs[when]}
           onRetry={() => { setErrs(prev => ({ ...prev, [when]: '' })) }}
           onOpen={onOpenService} onPullRefresh={() => loadList(when, true)} onPullSearch={onPullSearch}
           profileButton={profileButton} />
       </div>
       {pageId && (
-        <div className={`services-pane services-page-pane${pushed && serviceId ? ' in' : ''}`}>
+        <div ref={pageRef} data-no-swipe className={`services-pane services-page-pane${pushed && serviceId ? ' in' : ''}`}>
           <ServicePage key={pageId} id={pageId} summary={summary} view={pageView} onView={onView} onBack={onBack}
             onOpenPerson={onOpenPerson} onPullSearch={onPullSearch} profileButton={profileButton}
             currentUserId={currentUserId} />

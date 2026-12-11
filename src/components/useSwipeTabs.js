@@ -22,11 +22,11 @@ import { useEffect, useRef } from 'react'
 // Gestures that start on a text field, inside anything that scrolls sideways,
 // on [data-no-swipe], or right at the screen's edge (Safari's own back swipe)
 // are left alone.
-const LOCK   = 6       // px of movement before deciding sideways vs. up/down
-const RATIO  = 1.15    // sideways must beat vertical by this much
+export const LOCK   = 6       // px of movement before deciding sideways vs. up/down
+export const RATIO  = 1.15    // sideways must beat vertical by this much
 const BIAS   = 0.15    // with round(): a drag of ~35% of the width switches tabs…
 const FLICK  = 0.3     // …and so does a flick this fast, in px/ms
-const EDGE   = 16      // px at each screen edge reserved for the browser
+export const EDGE   = 16      // px at each screen edge reserved for the browser
 // Release: a decelerating glide (ease-out-quint shape) that starts at the
 // finger's speed. A flick carries straight in; a slow release eases in and out.
 const GLIDE_MIN = 340, GLIDE_MAX = 460   // ms; never shorter, so small distances don't snap
@@ -47,7 +47,7 @@ const thumbX = (pos, grow = 1) => `translateX(${(pos * 100) / grow}%)`
 const clamp = (x, lo, hi) => Math.max(lo, Math.min(hi, x))
 const reducedMotion = () => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
 
-function blocksSwipe(target, root) {
+export function blocksSwipe(target, root) {
   for (let n = target; n && n !== root; n = n.parentElement) {
     if (n.matches?.('input, textarea, select, [contenteditable="true"], [data-no-swipe]')) return true
     if (n.scrollWidth > n.clientWidth + 1) {
