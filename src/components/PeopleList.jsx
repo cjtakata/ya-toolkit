@@ -113,6 +113,9 @@ export default memo(function PeopleList({
 
   return (
     <div className="people-pane">
+      {/* The pull prompts sit above the title, as on Home: the pull is still
+          read on the list below, but the whole page slides down under them. */}
+      {ptr.indicator}
       <div className="people-top">
         <header className="people-head">
           <h1 className="section-title">People</h1>
@@ -166,7 +169,6 @@ export default memo(function PeopleList({
       </Sheet>
 
       <div className="people-list" ref={ptr.ref}>
-        {ptr.indicator}
         {loading && <div className="empty-state">Loading people from PCO…</div>}
         {error   && <div className="empty-state" style={{ color: 'var(--danger)' }}>{error}</div>}
         {!loading && !error && visible.length === 0 && (
