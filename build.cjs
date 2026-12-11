@@ -49,4 +49,4 @@ console.log('✓  Previews   → dist/install.html, dist/guest.html')
 
 console.log('\n✅  Post-build complete')
 console.log('   dist/')
-console.log('   └── people/             (React app — Home · Search · Profile)')
+console.log('   └── people/             (React app — Home · People · Services)')

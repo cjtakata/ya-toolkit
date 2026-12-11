@@ -33,6 +33,11 @@ export const MINISTRY = {
       stepReachOut: '2247270',  // Reach Out
     },
     noteCategory: 'Young Adults',   // notes are written under this category
+    // The Services tab (read-only): upcoming plans of this service type.
+    services: {
+      serviceType: '1084704',   // Venture YA Services
+      timeZone: 'America/Los_Angeles',   // service times show in this zone
+    },
   },
 
   // ── YA Status values (as stored in Planning Center) ────────────────────

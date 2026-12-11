@@ -1441,3 +1441,108 @@ a.notif-go { text-decoration: none; }
 
 /* Attendance → Each service: the people under an opened night */
 .att-service-people { padding: 0 0 6px 16px; border-left: 2px solid var(--border); margin: 0 0 8px 14px; }
+
+/* ── Profile button: the leader's photo, top right of each page ── */
+.page-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.page-head .section-sub { display: block; }
+.people-head-end { margin-left: auto; align-self: center; display: flex; }
+.profile-btn {
+  flex-shrink: 0; width: 36px; height: 36px; border-radius: 50%; overflow: hidden; padding: 0; cursor: pointer;
+  display: flex; align-items: center; justify-content: center;
+  border: none; background: var(--primary-light); color: var(--primary);
+  box-shadow: inset 0 0 0 1.5px rgba(79, 70, 229, .18);
+  font-family: inherit; font-size: var(--fs-footnote); font-weight: var(--fw-bold); letter-spacing: .02em;
+  -webkit-tap-highlight-color: transparent;
+}
+.profile-btn:active { transform: scale(.94); }
+.profile-btn img { width: 100%; height: 100%; object-fit: cover; }
+
+/* ── Services tab: list of services, and one service's full page ── */
+.services-pane { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.services-pane[hidden] { display: none; }
+
+.service-row {
+  display: flex; align-items: center; gap: 12px; width: 100%;
+  padding: 8px 10px 8px 12px; border: none; border-radius: var(--r-md); background: none;
+  font-family: inherit; color: var(--text); text-align: left; cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.service-row:hover, .service-row:active { background: var(--bg); }
+.service-date {
+  width: 44px; flex-shrink: 0; display: flex; flex-direction: column; align-items: center;
+  border-radius: var(--r-md); background: #f1f3f8; padding: 5px 0;
+}
+.service-date-mon { font-size: 11px; font-weight: var(--fw-bold); color: var(--muted); letter-spacing: .03em; }
+.service-date-day { font-size: 18px; font-weight: var(--fw-bold); line-height: 1.1; font-variant-numeric: tabular-nums; }
+.service-row-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.service-row-title { font-size: var(--fs-headline); font-weight: var(--fw-semibold); }
+.service-row-sub { font-size: var(--fs-footnote); color: var(--muted); }
+.service-row-chev { flex-shrink: 0; color: #c5cad3; margin-left: -4px; }
+
+.service-chip {
+  flex-shrink: 0; white-space: nowrap; border-radius: var(--r-pill); padding: 3px 9px;
+  font-size: var(--fs-caption); font-weight: var(--fw-bold);
+}
+.chip-you       { background: var(--primary-light); color: var(--primary-ink); }
+.chip-ask       { background: var(--amber-soft); color: var(--amber-deep); }
+.chip-confirmed { background: var(--green-soft); color: var(--green-ink); }
+.chip-waiting   { background: var(--amber-soft); color: var(--amber-deep); }
+.chip-declined  { background: var(--red-bg); color: var(--red-ink); }
+
+/* A service's page: "< Services", the date, Order | Team, then the content,
+   with more room between them than the list pages. */
+.page-topbar { display: flex; align-items: center; justify-content: space-between; min-height: 36px; }
+.back-link {
+  display: inline-flex; align-items: center; gap: 0; margin-left: -6px; padding: 4px 6px 4px 0;
+  border: none; background: none; cursor: pointer; font-family: inherit;
+  font-size: var(--fs-body); font-weight: var(--fw-semibold); color: var(--primary);
+  -webkit-tap-highlight-color: transparent;
+}
+.service-head { margin: 16px 0 0; }
+.service-sub { margin-top: 4px; font-size: var(--fs-subhead); color: var(--muted); }
+.service-tabs { margin-top: 20px; }
+.service-tabs .range-tab { padding-top: 8px; padding-bottom: 8px; font-size: var(--fs-subhead); }
+.service-content { margin-top: 22px; }
+.service-section + .service-section { margin-top: 24px; }
+.service-counts { font-size: var(--fs-subhead); color: var(--muted); margin-bottom: 20px; }
+
+.order-item { display: flex; align-items: flex-start; gap: 12px; padding: 9px 12px; border-radius: var(--r-md); }
+.order-song { background: var(--primary-light); }
+.order-time {
+  width: 40px; flex-shrink: 0; padding-top: 2px; font-size: var(--fs-footnote); font-weight: var(--fw-semibold);
+  color: var(--muted); font-variant-numeric: tabular-nums;
+}
+.order-song .order-time { color: var(--primary-ink); }
+.order-main { flex: 1; min-width: 0; }
+.order-title { font-size: 15px; font-weight: var(--fw-semibold); }
+.order-detail { margin-top: 2px; font-size: var(--fs-footnote); color: var(--primary-ink); }
+.order-note {
+  margin-top: 2px; font-size: var(--fs-footnote); color: var(--muted); white-space: pre-line;
+  display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden;
+}
+.order-len { flex-shrink: 0; padding-top: 2px; font-size: var(--fs-footnote); color: var(--muted); white-space: nowrap; }
+
+.team-row {
+  display: flex; align-items: center; gap: 12px; width: 100%;
+  padding: 6px 10px; border: none; border-radius: var(--r-md); background: none;
+  font-family: inherit; color: var(--text); text-align: left;
+  -webkit-tap-highlight-color: transparent;
+}
+button.team-row { cursor: pointer; }
+button.team-row:hover, button.team-row:active { background: var(--bg); }
+.team-declined { opacity: .65; }
+.team-avatar { width: 34px; height: 34px; font-size: 13px; }
+.team-main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.team-name { font-size: 15px; font-weight: var(--fw-semibold); }
+.team-pos { font-size: var(--fs-footnote); color: var(--muted); }
+.you-pill {
+  margin-left: 6px; padding: 1px 7px; border-radius: var(--r-pill);
+  background: var(--primary-light); color: var(--primary-ink); font-size: var(--fs-caption); font-weight: var(--fw-bold);
+}
+.needed-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.needed-chip {
+  display: inline-flex; align-items: baseline; gap: 5px; padding: 6px 11px;
+  border: 1px dashed #c5cad3; border-radius: var(--r-pill); background: var(--surface);
+  font-size: var(--fs-footnote); font-weight: var(--fw-semibold);
+}
+.needed-chip span { font-weight: var(--fw-regular); color: var(--muted); }

@@ -26,7 +26,7 @@ const byNewest = key => (a, b) => (b[key] || '').localeCompare(a[key] || '')
 //   Who filled out a card → who claimed them → have they been texted?
 export default function HomeTab({
   greetName, cards, cardsError, cardsLoading, onRefresh, myCrew = 'all', currentUser,
-  selectedId, onSelect, onSeeAll, onClaim, busyCard, onPullRefresh, onPullSearch, unread = [],
+  selectedId, onSelect, onSeeAll, onClaim, busyCard, onPullRefresh, onPullSearch, unread = [], profileButton = null,
 }) {
   const ptr = usePullToRefresh(onPullRefresh, onPullSearch)
   const [showAllDone, setShowAllDone] = useState(false)
@@ -66,8 +66,9 @@ export default function HomeTab({
     <div className="home-scroll" ref={ptr.ref}>
       {ptr.indicator}
       <div className="home-inner">
-        <header className="section-head">
+        <header className="section-head page-head">
           <h1 className="section-title">{greeting()}, {greetName || first}</h1>
+          {profileButton}
         </header>
 
         <InstallBanner />
