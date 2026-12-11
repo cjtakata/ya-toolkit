@@ -4,9 +4,11 @@
 //   serviceDetail(planId, userId) → { id, startsAt, endsAt, times, sections, team, needed, people }
 //   canEditServices(user) → may this person change a service order from the Toolkit
 //   updateItem(planId, itemId, changes, before) → saves one item's details
+//   addItem(planId, fields, afterId) → adds an item (below afterId, or at the end)
+//   deleteItem(planId, itemId, before) → removes one item
 //
-// The only write is updateItem: one service order item's title, length, notes
-// (its description) and "Person" note. Plans come from the one service type
+// The only writes are these three, on one service order item at a time: its
+// title, length, notes (its description) and "Person" note. Plans come from the one service type
 // in ministry.config.js (MINISTRY.pco.services.serviceType).
 import { pcoFetch, pcoFetchAll, authHeader } from './pco.js'
 import { peopleById } from './person.js'
@@ -283,13 +285,58 @@ export async function updateItem(planId, itemId, changes = {}, before = null) {
           method: 'PATCH', body: JSON.stringify({ data: { type: 'ItemNote', id: personNote.id, attributes: { content: p } } }),
         })
       } else if (p) {
-        const categoryId = await personCategoryId()
-        if (!categoryId) throw new Error('no person category')
-        await pcoFetch(`${path}/item_notes`, {
-          method: 'POST', body: JSON.stringify({ data: { type: 'ItemNote', attributes: { content: p, item_note_category_id: categoryId } } }),
-        })
+        await addPersonNote(path, p)
       }
     }
   }
   return { saved: true }
+}
+
+async function addPersonNote(itemPath, content) {
+  const categoryId = await personCategoryId()
+  if (!categoryId) throw new Error('no person category')
+  await pcoFetch(`${itemPath}/item_notes`, {
+    method: 'POST', body: JSON.stringify({ data: { type: 'ItemNote', attributes: { content, item_note_category_id: categoryId } } }),
+  })
+}
+
+// A new plain item (not a song or header), right below afterId, or at the end
+// of the plan. It takes afterId's place in the service (before, during or
+// after), so its time follows the order like the items around it.
+export async function addItem(planId, fields = {}, afterId = null) {
+  if (!/^\d+$/.test(String(planId)) || (afterId != null && !/^\d+$/.test(String(afterId)))) throw new Error('bad item')
+  const title = clean(fields.title, 200)
+  if (!title) throw new Error('needs title')
+  const length = Math.round(Number(fields.length || 0))
+  if (!Number.isFinite(length) || length < 0 || length > MAX_LENGTH) throw new Error('bad length')
+  const attributes = { title, length, description: clean(fields.note, 5000) }
+  if (afterId != null) {
+    const { data: after } = await pcoFetch(`${base()}/plans/${planId}/items/${afterId}`)
+    if (!after) throw new Error('changed')
+    attributes.sequence = Number(after.attributes.sequence) + 1
+    attributes.service_position = after.attributes.service_position || 'during'
+  }
+  const { data } = await pcoFetch(`${base()}/plans/${planId}/items`, {
+    method: 'POST', body: JSON.stringify({ data: { type: 'Item', attributes } }),
+  })
+  const person = clean(fields.person, 500)
+  if (person) await addPersonNote(`${base()}/plans/${planId}/items/${data.id}`, person)
+  return { id: String(data.id) }
+}
+
+// Removes one item from the plan. Planning Center has no undo for this, so the
+// app asks first. `before` is what the app showed; if the item has changed or
+// gone since, nothing is removed.
+export async function deleteItem(planId, itemId, before = null) {
+  if (!/^\d+$/.test(String(planId)) || !/^\d+$/.test(String(itemId))) throw new Error('bad item')
+  const path = `${base()}/plans/${planId}/items/${itemId}`
+  let item
+  try { ({ data: item } = await pcoFetch(path)) } catch (e) {
+    if (/^PCO 404/.test(e.message)) throw new Error('changed')
+    throw e
+  }
+  if (!item || item.attributes.item_type === 'header') throw new Error('bad item')
+  if (before && 'title' in before && clean(before.title, 200) !== clean(item.attributes.title, 200)) throw new Error('changed')
+  await pcoDelete(path)
+  return { deleted: true }
 }

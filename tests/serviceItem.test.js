@@ -1,9 +1,9 @@
-// Editing one service order item (api/_lib/services.js): updateItem and
-// canEditServices, against a stubbed fetch. Nothing reaches Planning Center.
+// Editing, adding and deleting service order items (api/_lib/services.js):
+// updateItem, addItem, deleteItem and canEditServices, against a stubbed fetch. Nothing reaches Planning Center.
 // Run: npm test
 import { test, beforeEach } from 'node:test'
 import assert from 'node:assert/strict'
-import { updateItem, canEditServices, itemNotesOf } from '../api/_lib/services.js'
+import { updateItem, canEditServices, itemNotesOf, addItem, deleteItem } from '../api/_lib/services.js'
 
 let calls, routes
 beforeEach(() => {
@@ -112,4 +112,43 @@ test('who can edit: viewers never, admins always, others by their Services permi
   assert.equal(await canEditServices({ id: '3', role: 'leader' }), true)
   assert.equal(await canEditServices({ id: '4', role: 'leader' }), false)
   assert.equal(await canEditServices({ id: '5', role: 'leader' }), false)   // not in Services (404)
+})
+
+// ── Adding and deleting ────────────────────────────────────────────
+
+test('add: goes right below the item it was added from, in the same part of the service', async () => {
+  on('GET', /\/plans\/1\/items\/9$/, { data: { id: '9', attributes: { sequence: 4, service_position: 'pre' } } })
+  on('POST', /\/plans\/1\/items$/, { data: { id: '77' } })
+  on('GET', /item_note_categories/, { data: [{ id: '41', attributes: { name: 'Person' } }] })
+  on('POST', /\/items\/77\/item_notes$/, { data: {} })
+  const out = await addItem('1', { title: ' Baptism ', length: 600, note: 'Pool', person: 'Sam' }, '9')
+  assert.deepEqual(out, { id: '77' })
+  const [item, note] = writes()
+  assert.deepEqual(item.body.data.attributes, { title: 'Baptism', length: 600, description: 'Pool', sequence: 5, service_position: 'pre' })
+  assert.deepEqual(note.body.data.attributes, { content: 'Sam', item_note_category_id: '41' })
+})
+
+test('add: at the end when there is nothing to add below; needs a title', async () => {
+  on('POST', /\/plans\/1\/items$/, { data: { id: '78' } })
+  await addItem('1', { title: 'Welcome' })
+  assert.deepEqual(writes()[0].body.data.attributes, { title: 'Welcome', length: 0, description: '' })
+  await assert.rejects(addItem('1', { title: '  ' }), /needs title/)
+  await assert.rejects(addItem('1', { title: 'x' }, '9; DROP'), /bad item/)
+  assert.equal(writes().length, 1)
+})
+
+test('delete: removes the item, but not a header or one that changed', async () => {
+  on('GET', /\/plans\/1\/items\/9$/, { data: { id: '9', attributes: { item_type: 'item', title: 'Welcome' } } })
+  on('DELETE', /\/plans\/1\/items\/9$/, null, 204)
+  await deleteItem('1', '9', { title: 'Welcome' })
+  assert.deepEqual(writes().map(c => c.method), ['DELETE'])
+
+  calls = []
+  await assert.rejects(deleteItem('1', '9', { title: 'Announcements' }), /changed/)
+  routes = []
+  on('GET', /\/plans\/1\/items\/9$/, { data: { id: '9', attributes: { item_type: 'header', title: 'Pre-service' } } })
+  await assert.rejects(deleteItem('1', '9'), /bad item/)
+  routes = []
+  await assert.rejects(deleteItem('1', '9', { title: 'Welcome' }), /changed/)   // already gone (404)
+  assert.equal(writes().length, 0)
 })

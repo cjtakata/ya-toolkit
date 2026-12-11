@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Minus, Plus, Eye } from 'lucide-react'
+import { Minus, Plus, Eye, Trash2 } from 'lucide-react'
 import Sheet from './Sheet.jsx'
 import { timeOf, minutes } from './servicesFormat.js'
 
@@ -8,13 +8,16 @@ import { timeOf, minutes } from './servicesFormat.js'
 //   (the item's "Person" note in Planning Center), its other notes.
 //   Services editors (plan.canEdit) get Edit, which turns the same sheet into
 //   a short form: title, length, person, notes. Save writes to Planning
-//   Center; the page then shows Undo (ServicesTab.jsx).
+//   Center; the page then shows Undo (ServicesTab.jsx). Editors can also add
+//   an item below this one (the same form, empty) and delete this one, after
+//   a confirm, since Planning Center has no undo for a delete.
+//   A new item (item.isNew) opens straight in the form.
 // Times aren't typed: they follow the order and lengths, so the form says what
 // moves when a length changes.
 
 const fieldsOf = it => ({ title: it.title || '', length: it.length || 0, note: it.note || '', person: it.person || '' })
 
-export default function ItemSheet({ item, plan, canEdit, onClose, onSave, onSaved }) {
+export default function ItemSheet({ item, plan, canEdit, onClose, onSave, onSaved, onDelete, onDeleted, onAddBelow }) {
   // Keep the last item while the sheet slides down.
   const [shown, setShown] = useState(item)
   useEffect(() => { if (item) setShown(item) }, [item])
@@ -26,11 +29,15 @@ export default function ItemSheet({ item, plan, canEdit, onClose, onSave, onSave
   const [saving, setSaving]   = useState(false)
   const [error, setError]     = useState('')
   const [confirmLeave, setConfirmLeave] = useState(false)
+  const [confirmDelete, setConfirmDelete] = useState(false)
   // Fresh each time an item opens (not when it closes, so the sheet doesn't
-  // change while it slides down).
+  // change while it slides down). A new item opens in the form.
   useEffect(() => {
-    if (item) { setEditing(false); setDraft(null); setLenTouched(false); setSaving(false); setError(''); setConfirmLeave(false) }
+    if (!item) return
+    setEditing(!!item.isNew); setDraft(item.isNew ? fieldsOf(item) : null); setLenTouched(!!item.isNew)
+    setSaving(false); setError(''); setConfirmLeave(false); setConfirmDelete(false)
   }, [item?.id])
+  const isNew = !!it?.isNew
 
   const before = it ? fieldsOf(it) : null
   const changes = useMemo(() => {
@@ -66,24 +73,40 @@ export default function ItemSheet({ item, plan, canEdit, onClose, onSave, onSave
   }, [it, draft?.length, lenTouched, plan])
 
   const startEdit = () => { setDraft(fieldsOf(it)); setLenTouched(false); setError(''); setEditing(true) }
-  const cancelEdit = () => { setEditing(false); setDraft(null); setError(''); setConfirmLeave(false) }
+  const cancelEdit = () => {
+    if (isNew) { onClose(); return }
+    setEditing(false); setDraft(null); setError(''); setConfirmLeave(false)
+  }
   const tryClose = () => {
     if (editing && dirty && !saving) { setConfirmLeave(true); return }
     onClose()
   }
   const save = async () => {
+    if (isNew && !draft.title.trim()) { setError('Give the item a title.'); return }
     if (!dirty) { cancelEdit(); return }
     if ('title' in changes && !changes.title) { setError('Give the item a title.'); return }
     setSaving(true); setError('')
     try {
-      await onSave(it, changes, before)
-      onSaved(it, changes, before)
+      const result = await onSave(it, changes, before)
+      onSaved(it, changes, before, result)
       onClose()
     } catch (e) {
       setError(e.message)
       setSaving(false)
       // Someone changed it in Planning Center meanwhile: show their version.
       if (e.status === 409) { setEditing(false); setDraft(null) }
+    }
+  }
+  const remove = async () => {
+    setSaving(true); setError('')
+    try {
+      await onDelete(it)
+      onDeleted(it)
+      onClose()
+    } catch (e) {
+      setError(e.message)
+      setSaving(false)
+      setConfirmDelete(false)
     }
   }
   const set = (k, v) => setDraft(d => ({ ...d, [k]: v }))
@@ -102,7 +125,7 @@ export default function ItemSheet({ item, plan, canEdit, onClose, onSave, onSave
         {editing
           ? <button className="item-sheet-btn" onClick={cancelEdit} disabled={saving}>Cancel</button>
           : <span className="item-sheet-btn-space" />}
-        <span className="item-sheet-title">{editing ? 'Edit item' : it.title}</span>
+        <span className="item-sheet-title">{isNew ? 'New item' : editing ? 'Edit item' : it.title}</span>
         {editing
           ? <button className="item-sheet-btn bold" onClick={save} disabled={saving}>{saving ? 'Saving…' : 'Save'}</button>
           : canEdit
@@ -112,7 +135,7 @@ export default function ItemSheet({ item, plan, canEdit, onClose, onSave, onSave
 
       {confirmLeave && (
         <div className="item-sheet-confirm" role="alert">
-          <span>Discard your changes to {it.title}?</span>
+          <span>{isNew ? 'Discard this new item?' : `Discard your changes to ${it.title}?`}</span>
           <div>
             <button className="item-sheet-btn" onClick={() => setConfirmLeave(false)}>Keep editing</button>
             <button className="item-sheet-btn danger" onClick={() => { cancelEdit(); onClose() }}>Discard</button>
@@ -138,7 +161,23 @@ export default function ItemSheet({ item, plan, canEdit, onClose, onSave, onSave
               <div className="item-note-full">{it.note}</div>
             </div>
           )}
-          {!canEdit && (
+          {canEdit ? (
+            confirmDelete ? (
+              <div className="item-delete-confirm" role="alert">
+                <strong>Delete {it.title} from this service?</strong>
+                <span>It comes out of the order in Planning Center too, with its notes and anything attached to it. Planning Center can't bring it back.</span>
+                <div>
+                  <button className="item-sheet-btn" onClick={() => setConfirmDelete(false)} disabled={saving}>Keep it</button>
+                  <button className="item-delete-go" onClick={remove} disabled={saving}>{saving ? 'Deleting…' : 'Delete'}</button>
+                </div>
+              </div>
+            ) : (
+              <div className="item-actions">
+                <button className="item-action" onClick={() => onAddBelow(it)}><Plus size={17} strokeWidth={2.4} />Add item below</button>
+                <button className="item-action danger" onClick={() => { setError(''); setConfirmDelete(true) }}><Trash2 size={16} />Delete item</button>
+              </div>
+            )
+          ) : (
             <p className="item-viewonly"><Eye size={15} />Only Services editors in Planning Center can change the order.</p>
           )}
         </div>
@@ -159,7 +198,9 @@ export default function ItemSheet({ item, plan, canEdit, onClose, onSave, onSave
               <span className="item-stepper-val">{lenTouched ? (minutes(draft.length) || 'Not set') : (minutes(it.length) || 'Not set')}</span>
               <button aria-label="One minute longer" onClick={() => stepLen(1)}><Plus size={18} /></button>
             </div>
-            {ripple
+            {isNew
+              ? <p className="item-sub">{it.afterTitle ? `It goes right after ${it.afterTitle}. ` : ''}Times follow the order and lengths.</p>
+              : ripple
               ? <p className="item-hint">{`Was ${minutes(before.length) || 'not set'}. ${ripple}`}</p>
               : it.at && <p className="item-sub">Starts at {timeOf(it.at)}. Times follow the order and lengths.</p>}
           </div>
