@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react'
 
-// Swipe left/right to move between the tab-bar tabs (Home ⇄ People ⇄ Profile),
+// Swipe left/right to move between the tab-bar tabs (Home ⇄ People ⇄ Services),
 // in the same order as the bottom tab bar. The pages sit side by side in a track
 // (.tab-pager > .tab-track > .tab-view…), so the next page is already drawn as
 // it slides in, and the tab bar's pill ([data-tab-thumb]) follows the finger.

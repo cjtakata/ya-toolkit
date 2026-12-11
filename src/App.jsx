@@ -10,6 +10,8 @@ import { LIST_META } from './components/listMeta.js'
 
 import HomeTab, { inCrew } from './components/HomeTab.jsx'
 import ProfileTab from './components/ProfileTab.jsx'
+import ProfileButton from './components/ProfileButton.jsx'
+import ServicesTab from './components/ServicesTab.jsx'
 import HelpGuide from './components/HelpGuide.jsx'
 import GestureTour from './components/GestureTour.jsx'
 import TeamStats from './components/TeamStats.jsx'
@@ -78,19 +80,28 @@ function SignedInGate() {
   return <AuthenticatedApp user={user} onUserChange={u => setUser(prev => ({ ...prev, ...u }))} onLogout={() => setUser(null)} />
 }
 
-// URL hash routes: #/home · #/search · #/profile (the three tabs) · #/help (the guide)
-// · #/team #/crews #/notifs #/attendance (sheets over Profile, admins)
+// URL hash routes: #/home · #/search · #/services (the three tabs)
+// · #/services/<planId>[/team] (a service's page, in the Services tab)
+// · #/profile (the Profile sheet) · #/help (the guide)
+// · #/team #/crews #/notifs #/attendance (sheets opened from Profile, admins)
 // · #/person/<id> (over the current tab). /help redirects to #/help (vercel.json).
 const TABS = NAV_TABS.map(t => t.key)
-// Sheets that open from the Profile tab; opened from a link, they open over it.
+// Sheets that open from Profile (which closes as they open); from a link,
+// they open over Home.
 const PROFILE_SHEETS = ['help', 'team', 'crews', 'notifs', 'attendance']
 function parseHashId() {
   const m = window.location.hash.match(/^#\/person\/(.+)$/)
   return m ? m[1] : null
 }
 function parseHashTab() {
-  const m = window.location.hash.match(/^#\/(home|search|profile|help|team|crews|notifs|attendance)$/)
-  return m ? m[1] : null
+  const m = window.location.hash.match(/^#\/(home|search|services|profile|help|team|crews|notifs|attendance)$/)
+  if (m) return m[1]
+  return parseHashService() ? 'services' : null
+}
+// #/services/<planId> or #/services/<planId>/team → { id, view }
+function parseHashService() {
+  const m = window.location.hash.match(/^#\/services\/(\d+)(\/team)?$/)
+  return m ? { id: m[1], view: m[2] ? 'team' : 'order' } : null
 }
 
 // Filter links like /people?card=waiting&crew=college open the Search tab pre-filtered.
@@ -112,9 +123,11 @@ function AuthenticatedApp({ user, onUserChange, onLogout }) {
   const [tab, setTab]                 = useState(() => {
     const t = parseHashTab()
     if (TABS.includes(t)) return t
-    if (PROFILE_SHEETS.includes(t)) return 'profile'
     return readUrlPreset() ? 'search' : 'home'
   })
+  const [profileOpen, setProfileOpen] = useState(() => parseHashTab() === 'profile')
+  // The service whose page is open in the Services tab, and its Order/Team tab
+  const [service, setService]         = useState(parseHashService)
   const [helpOpen, setHelpOpen]       = useState(() => parseHashTab() === 'help')
   const [teamOpen, setTeamOpen]       = useState(() => parseHashTab() === 'team')
   const [crewsOpen, setCrewsOpen]     = useState(() => parseHashTab() === 'crews')
@@ -241,19 +254,30 @@ function AuthenticatedApp({ user, onUserChange, onLogout }) {
   // Keep the URL hash in sync: opening a person pushes history (so Back closes
   // it); switching tabs just replaces the hash. Query-string filters are dropped
   // once applied so a reload doesn't re-apply them.
+  // Opening a service's page pushes history too, so Back returns to the list.
+  const servicePushed = useRef(false)
+  function closeService() {
+    if (servicePushed.current && parseHashService()) { servicePushed.current = false; history.back() }
+    else setService(null)
+  }
   useEffect(() => {
-    const newHash = selectedId ? `#/person/${selectedId}` : helpOpen ? '#/help' : teamOpen ? '#/team' : crewsOpen ? '#/crews' : notifsOpen ? '#/notifs' : attOpen ? '#/attendance' : `#/${tab}`
+    const tabHash = tab === 'services' && service ? `#/services/${service.id}${service.view === 'team' ? '/team' : ''}` : `#/${tab}`
+    const newHash = selectedId ? `#/person/${selectedId}` : profileOpen ? '#/profile' : helpOpen ? '#/help' : teamOpen ? '#/team' : crewsOpen ? '#/crews' : notifsOpen ? '#/notifs' : attOpen ? '#/attendance' : tabHash
     if (window.location.hash === newHash && !window.location.search) return
     const url = window.location.pathname + newHash
-    if (selectedId && parseHashId() !== selectedId) history.pushState(null, '', url)
+    const openingService = tab === 'services' && service && !selectedId && !profileOpen && parseHashService()?.id !== service.id
+    if (openingService) servicePushed.current = true
+    if ((selectedId && parseHashId() !== selectedId) || openingService) history.pushState(null, '', url)
     else history.replaceState(null, '', url)
-  }, [selectedId, tab, helpOpen, teamOpen, crewsOpen, notifsOpen, attOpen])
+  }, [selectedId, tab, service, profileOpen, helpOpen, teamOpen, crewsOpen, notifsOpen, attOpen])
 
   // Handle browser back/forward
   useEffect(() => {
     function onPop() {
       setSelectedId(parseHashId())
       const t = parseHashTab()
+      setProfileOpen(t === 'profile')
+      if (t === 'services') setService(parseHashService())
       setHelpOpen(t === 'help')
       setTeamOpen(t === 'team')
       setCrewsOpen(t === 'crews')
@@ -268,6 +292,8 @@ function AuthenticatedApp({ user, onUserChange, onLogout }) {
   function changeTab(t) {
     if (!TABS.includes(t)) return
     setSelectedId(null)
+    // Tapping Services again while a service is open goes back to the list
+    if (t === 'services' && tab === 'services' && service) closeService()
     setTab(t)
   }
 
@@ -296,6 +322,7 @@ function AuthenticatedApp({ user, onUserChange, onLogout }) {
   const endTour = useCallback(() => setTouring(false), [])
   function startTour() {
     setSelectedId(null)
+    setProfileOpen(false)
     setTab('home')
     setTouring(true)
   }
@@ -368,7 +395,13 @@ function AuthenticatedApp({ user, onUserChange, onLogout }) {
     syncDeviceCrew(myCrew)
   }, [myCrew])
 
-  const selectedPerson = allPeople.find(p => p.id === selectedId) ?? null
+  // People opened from a service's Team list who aren't on the YA list
+  const [extraPeople, setExtraPeople] = useState({})
+  function openServicePerson(id, person) {
+    if (person && !allPeople.some(p => p.id === id)) setExtraPeople(prev => ({ ...prev, [id]: person }))
+    setSelectedId(id)
+  }
+  const selectedPerson = allPeople.find(p => p.id === selectedId) ?? extraPeople[selectedId] ?? null
   // YA Leaders: anyone can @mention them in notes; admins also assign guests to them
   const leaders = useMemo(
     () => people.filter(p => p.status === MINISTRY.statuses.leader).map(p => ({ id: p.id, name: p.name, crewLabel: LIST_META[p.list]?.crew })),
@@ -420,7 +453,17 @@ function AuthenticatedApp({ user, onUserChange, onLogout }) {
     onLogout()
   }
 
+  // Profile opens as a sheet from the avatar at the top right of each page.
+  // Memoized so People (a memo component) doesn't redraw for it.
+  const profileButton = useMemo(() => <ProfileButton user={user} onOpen={() => setProfileOpen(true)} />, [user])
+
   if (loading) return <LoadingScreen label={loadLabel} progress={loadProgress} />
+
+  // Profile's own sheets (guide, reach-outs, …) replace it rather than stack on it.
+  function fromProfile(open) {
+    setProfileOpen(false)
+    open(true)
+  }
 
   const detailProps = person => ({
     person,
@@ -462,6 +505,7 @@ function AuthenticatedApp({ user, onUserChange, onLogout }) {
             onSelect={setSelectedId}
             onSeeAll={openSearch}
             unread={mentions}
+            profileButton={profileButton}
           />
         </div>
         {/* Search stays mounted so filters survive switching tabs */}
@@ -479,22 +523,22 @@ function AuthenticatedApp({ user, onUserChange, onLogout }) {
             currentUser={currentUser}
             onPullRefresh={pullRefresh}
             onPullSearch={openQuickSearch}
+            profileButton={profileButton}
           />
         </div>
-        <div {...tabViewProps('profile')}>
-          <div className="home-scroll">
-            <div className="home-inner">
-              <header className="section-head"><h1 className="section-title">Profile</h1></header>
-              <ProfileTab onOpenHelp={() => setHelpOpen(true)}
-                onOpenGestures={startTour}
-                onOpenTeam={user.isAdmin ? () => setTeamOpen(true) : null}
-                onOpenCrews={user.isAdmin ? () => setCrewsOpen(true) : null}
-                onOpenNotifs={user.isAdmin ? () => setNotifsOpen(true) : null}
-                onOpenAttendance={user.isAdmin ? () => setAttOpen(true) : null}
-                user={user} myCrew={myCrew} onChooseCrew={chooseCrew} onLogout={handleLogout}
-                onSaveMessage={textMessage => saveProfile({ textMessage })} onSaveProfile={saveProfile} />
-            </div>
-          </div>
+        <div {...tabViewProps('services')}>
+          <ServicesTab
+            active={tab === 'services'}
+            serviceId={service?.id || null}
+            view={service?.view || 'order'}
+            onOpenService={id => setService({ id, view: 'order' })}
+            onBack={closeService}
+            onView={v => setService(prev => prev && { ...prev, view: v })}
+            onOpenPerson={openServicePerson}
+            onPullSearch={openQuickSearch}
+            profileButton={profileButton}
+            currentUserId={user.id}
+          />
         </div>
         </div>
         <TabBar tab={tab} onChange={changeTab} user={user} badge={waitingCount} />
@@ -509,6 +553,16 @@ function AuthenticatedApp({ user, onUserChange, onLogout }) {
           <DetailPanel variant="sheet" {...detailProps(sheetPerson)} />
         </Sheet>
       )}
+      <Sheet open={profileOpen} title="Profile" tall onClose={() => setProfileOpen(false)}>
+        <ProfileTab onOpenHelp={() => fromProfile(setHelpOpen)}
+          onOpenGestures={startTour}
+          onOpenTeam={user.isAdmin ? () => fromProfile(setTeamOpen) : null}
+          onOpenCrews={user.isAdmin ? () => fromProfile(setCrewsOpen) : null}
+          onOpenNotifs={user.isAdmin ? () => fromProfile(setNotifsOpen) : null}
+          onOpenAttendance={user.isAdmin ? () => fromProfile(setAttOpen) : null}
+          user={user} myCrew={myCrew} onChooseCrew={chooseCrew} onLogout={handleLogout}
+          onSaveMessage={textMessage => saveProfile({ textMessage })} onSaveProfile={saveProfile} />
+      </Sheet>
       <Sheet open={helpOpen} title="How it works" tall onClose={() => setHelpOpen(false)}>
         <HelpGuide isAdmin={!!user.isAdmin} />
       </Sheet>

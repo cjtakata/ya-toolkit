@@ -38,7 +38,7 @@ const LIST_OPTIONS = CREW_OPTIONS
 // Memoized: its props are all stable, so switching tabs doesn't re-render the whole list mid-slide.
 export default memo(function PeopleList({
   people, loading, error, statusOptions = [],
-  myCrew = 'all', preset = null, cardsByPerson = {}, selectedId, onSelect, currentUser, onPullRefresh, onPullSearch,
+  myCrew = 'all', preset = null, cardsByPerson = {}, selectedId, onSelect, currentUser, onPullRefresh, onPullSearch, profileButton = null,
 }) {
   const ptr = usePullToRefresh(onPullRefresh, onPullSearch)
   const [list, setList]         = useState(() => myCrew || 'all')
@@ -50,7 +50,7 @@ export default memo(function PeopleList({
   const [sort, setSort]         = useState('name')
   const [filtersOpen, setFiltersOpen] = useState(false)
 
-  // When the leader changes their crew on the Profile tab, focus the list on it.
+  // When the leader changes their crew in Profile, focus the list on it.
   const firstRun = useRef(true)
   useEffect(() => {
     if (firstRun.current) { firstRun.current = false; return }
@@ -120,6 +120,7 @@ export default memo(function PeopleList({
         <header className="people-head">
           <h1 className="section-title">People</h1>
           <span className="section-sub">{visible.length} {visible.length === 1 ? 'person' : 'people'}</span>
+          {profileButton && <span className="people-head-end">{profileButton}</span>}
         </header>
         <div className="people-search-row">
           <div className="search-wrap">

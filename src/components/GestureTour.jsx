@@ -23,7 +23,7 @@ const STEPS = [
   {
     target: 'tabbar', hint: 'swipe-right', done: ({ tab }) => tab === 'home',
     title: 'Now swipe right',
-    body: 'Swipe right to go back to Home. The tabs come in the same order as the bar: Home, People, Profile.',
+    body: 'Swipe right to go back to Home. The tabs come in the same order as the bar: Home, People, Services.',
   },
   {
     target: 'top', hint: 'pull', signal: 'refresh',
