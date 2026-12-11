@@ -9,7 +9,7 @@ export default function PersonRow({ person: p, card = null, selected, onClick, c
   let cardChip = null
   if (card?.state === 'waiting')   cardChip = <div className="owner-chip owner-chip-unclaimed">Not claimed</div>
   if (card?.state === 'claimed')   cardChip = <div className={`owner-chip ${card.claimedBy === currentUser ? 'owner-chip-mine' : 'owner-chip-theirs'}`}>{card.claimedBy === currentUser ? 'Yours' : (card.claimedBy || 'Claimed').split(' ')[0]}</div>
-  if (card?.state === 'contacted') cardChip = <div className="owner-chip owner-chip-done">Texted</div>
+  // Texted cards show no chip here: the list stays quiet once a leader has reached out.
 
   return (
     <div className={`person-row${selected ? ' selected' : ''}`} onClick={onClick}>
