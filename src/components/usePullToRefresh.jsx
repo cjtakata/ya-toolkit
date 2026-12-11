@@ -5,6 +5,8 @@ import { RefreshCw, Check, Search } from 'lucide-react'
 // screen, so the browser's own pull-to-refresh never fires).
 // Usage: const { ref, indicator } = usePullToRefresh(onRefresh)
 //        <div ref={ref} className="…scroll…">{indicator}…</div>
+// The indicator may also sit outside the scroller, above a fixed page header
+// (People does this), so the prompts show at the very top of the page.
 // onRefresh(report) may call report(0–1) as its work completes; the indicator
 // shows that as a progress bar, then a short "Up to date" before closing.
 // With onSearch, the pull has a second stage: keep pulling past "Release to
