@@ -75,7 +75,7 @@ export default function useSwipeBack({ pageRef, listRef, onBack, mounted, enable
       const dx = t.clientX - g.x, dy = t.clientY - g.y
       if (!g.dir) {
         if (Math.abs(dx) < LOCK && Math.abs(dy) < LOCK) return
-        // Up/down, pull-to-refresh, or a leftward swipe: not ours.
+        // Up/down, pull-to-search, or a leftward swipe: not ours.
         if (e.defaultPrevented || dx <= 0 || Math.abs(dx) < Math.abs(dy) * RATIO) { g = null; return }
         g.dir = 'x'
         g.width = page.clientWidth || window.innerWidth
