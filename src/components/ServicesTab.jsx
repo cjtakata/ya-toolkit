@@ -157,7 +157,9 @@ function ServiceRow({ s, past, onOpen }) {
         <span className="service-row-sub">{s.title ? `${s.title} · ` : ''}{sub}</span>
       </span>
       {s.me ? (
-        <span className={`service-chip ${s.me.confirmed || past ? 'chip-you' : 'chip-ask'}`}>You{s.me.positions.length ? ` · ${s.me.positions[0]}` : ''}</span>
+        <span className={`service-chip ${s.me.confirmed || past ? 'chip-you' : 'chip-ask'}`}>
+          {!past && s.me.asked?.length ? 'Asked' : 'You'}{s.me.positions.length ? ` · ${s.me.positions[0]}` : ''}
+        </span>
       ) : s.open && !past ? (
         <span className="service-chip chip-ask">{s.open} open</span>
       ) : null}
