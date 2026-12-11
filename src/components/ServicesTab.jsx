@@ -4,6 +4,7 @@ import usePullToRefresh from './usePullToRefresh.jsx'
 import useSwipeBack from './useSwipeBack.js'
 import Avatar from './Avatar.jsx'
 import ItemSheet from './ServiceItemSheet.jsx'
+import SpotSheet from './ServiceSpotSheet.jsx'
 import { weekdayOf, monthOf, dayOf, dateTitle, timeOf, shortTime, minutes, listOf } from './servicesFormat.js'
 
 // Services tab (from Planning Center Services):
@@ -13,7 +14,9 @@ import { weekdayOf, monthOf, dayOf, dateTitle, timeOf, shortTime, minutes, listO
 //   a new item below it or at the end of the order, and delete it (after a
 //   confirm, since Planning Center can't bring it back). The page replaces the list inside this tab, so the
 //   tab bar stays, and "< Services" goes back. Tapping someone on Team opens
-//   their profile sheet like anywhere else in the app.
+//   their profile sheet like anywhere else in the app. Open spots show inside
+//   their team; Services schedulers get Add on each one, which opens a sheet
+//   to pick someone and ask them (ServiceSpotSheet.jsx), with Undo.
 // Data: /api/meta?services=1 (or =past) and /api/meta?plan=<id> (api/_lib/services.js).
 
 const SLIDE_MS = 340   // matches .services-pane's transition in index.css
@@ -177,7 +180,8 @@ function ServicePage({ id, summary, view, onView, onBack, onOpenPerson, onPullSe
   // change (for Undo).
   const [itemId, setItemId] = useState(null)
   const [adding, setAdding] = useState(null)   // { afterId, afterTitle } while adding
-  const [undo, setUndo] = useState(null)       // { kind, itemId, title, back, current, busy, error }
+  const [undo, setUndo] = useState(null)       // { kind, itemId, memberId, title, back, current, busy, error }
+  const [spot, setSpot] = useState(null)       // the open spot being filled: { teamId, team, position, open }
   const undoTimer = useRef(null)
   useEffect(() => () => clearTimeout(undoTimer.current), [])
   const items = plan ? plan.sections.flatMap(sec => sec.items) : []
@@ -220,12 +224,26 @@ function ServicePage({ id, summary, view, onView, onBack, onOpenPerson, onPullSe
     showToast({ kind: 'edit', itemId: it.id, title, back, current, text: `Saved ${title} to Planning Center` })
   }
   const onDeleted = it => showToast({ kind: 'delete', title: it.title, text: `Deleted ${it.title}` }, 5000)
+  // Someone was just asked (or penciled in) for an open spot: show them on
+  // the team, and offer Undo, which takes them back off the plan.
+  const onScheduled = async r => {
+    await load(true).catch(() => {})
+    showToast({ kind: 'schedule', memberId: r.memberId,
+      text: r.sent ? `Asked ${r.name} for ${r.position}` : `Penciled ${r.name} in for ${r.position}` })
+  }
+  const unschedule = async memberId => {
+    const r = await fetch(`/api/meta?plan=${id}&member=${memberId}`, { method: 'DELETE' })
+    const data = await r.json().catch(() => ({}))
+    await load(true).catch(() => {})
+    if (!r.ok) throw new Error(data.error || "Couldn't undo that in Planning Center.")
+  }
   const doUndo = async () => {
-    if (!undo || undo.busy || !undo.itemId) return
+    if (!undo || undo.busy || !(undo.itemId || undo.memberId)) return
     clearTimeout(undoTimer.current)
     setUndo(u => ({ ...u, busy: true }))
     try {
-      if (undo.kind === 'add') await send('DELETE', undo.itemId, { before: { title: undo.title } })
+      if (undo.kind === 'schedule') await unschedule(undo.memberId)
+      else if (undo.kind === 'add') await send('DELETE', undo.itemId, { before: { title: undo.title } })
       else await send('PATCH', undo.itemId, { changes: undo.back, before: undo.current })
       setUndo(null)
     } catch (e) {
@@ -270,7 +288,7 @@ function ServicePage({ id, summary, view, onView, onBack, onOpenPerson, onPullSe
           ) : !plan ? (
             <div className="home-empty home-empty-quiet"><div><span>Loading the service…</span></div></div>
           ) : view === 'team' ? (
-            <TeamView plan={plan} onOpenPerson={onOpenPerson} currentUserId={currentUserId} />
+            <TeamView plan={plan} onOpenPerson={onOpenPerson} currentUserId={currentUserId} onAddToSpot={setSpot} />
           ) : (
             <OrderView plan={plan} onOpenItem={setItemId}
               onAdd={() => { const last = items[items.length - 1]; setAdding({ afterId: last?.id || null, afterTitle: last?.title || '' }) }} />
@@ -281,10 +299,11 @@ function ServicePage({ id, summary, view, onView, onBack, onOpenPerson, onPullSe
         onClose={closeSheet} onSave={saveItem} onSaved={onSaved}
         onDelete={deleteItem} onDeleted={onDeleted}
         onAddBelow={it => { setItemId(null); setAdding({ afterId: it.id, afterTitle: it.title }) }} />
+      <SpotSheet spot={spot} plan={plan} onClose={() => setSpot(null)} onScheduled={onScheduled} />
       {undo && (
         <div className="service-toast" role="status">
           <span>{undo.error || (undo.busy ? 'Undoing…' : undo.text)}</span>
-          {!undo.error && !undo.busy && undo.itemId && undo.kind !== 'delete' && <button onClick={doUndo}>Undo</button>}
+          {!undo.error && !undo.busy && (undo.itemId || undo.memberId) && undo.kind !== 'delete' && <button onClick={doUndo}>Undo</button>}
         </div>
       )}
     </div>
@@ -336,7 +355,9 @@ function OrderItem({ it, timed, onOpen }) {
 
 const STATUS_LABEL = { confirmed: 'Confirmed', waiting: 'Waiting', declined: 'Declined' }
 
-function TeamView({ plan, onOpenPerson, currentUserId }) {
+// Everyone scheduled, by team, with each team's open spots at the end of it.
+// Schedulers get Add on an open spot.
+function TeamView({ plan, onOpenPerson, currentUserId, onAddToSpot }) {
   const going = plan.team.filter(m => m.status !== 'declined')
   const confirmed = going.filter(m => m.status === 'confirmed').length
   const waiting = going.length - confirmed
@@ -348,11 +369,14 @@ function TeamView({ plan, onOpenPerson, currentUserId }) {
   ].filter(Boolean).join(' · ')
 
   const teams = []
-  for (const m of plan.team) {
-    let t = teams.find(x => x.name === m.team)
-    if (!t) teams.push(t = { name: m.team, members: [] })
-    t.members.push(m)
+  const teamFor = (name, teamId) => {
+    let t = teams.find(x => x.name === name)
+    if (!t) teams.push(t = { name, teamId, members: [], spots: [] })
+    if (!t.teamId && teamId) t.teamId = teamId
+    return t
   }
+  for (const m of plan.team) teamFor(m.team, m.teamId).members.push(m)
+  for (const n of plan.needed || []) teamFor(n.team || 'Team', n.teamId).spots.push(n)
 
   if (!plan.team.length && !open) {
     return <div className="home-empty home-empty-quiet"><div><span>Nobody is scheduled for this service yet.</span></div></div>
@@ -368,6 +392,7 @@ function TeamView({ plan, onOpenPerson, currentUserId }) {
             {t.members.map(m => {
               const person = plan.people?.[m.personId]
               const me = String(m.personId) === String(currentUserId)
+              const status = m.notSent ? 'notsent' : m.status
               const body = (
                 <>
                   <Avatar person={{ name: m.name, avatar: person?.avatar }} className="avatar team-avatar" />
@@ -375,7 +400,7 @@ function TeamView({ plan, onOpenPerson, currentUserId }) {
                     <span className="team-name">{m.name}{me && <span className="you-pill">You</span>}</span>
                     <span className="team-pos">{m.position}</span>
                   </span>
-                  <span className={`service-chip chip-${m.status}`}>{STATUS_LABEL[m.status]}</span>
+                  <span className={`service-chip chip-${status}`}>{m.notSent ? 'Not sent' : STATUS_LABEL[m.status]}</span>
                 </>
               )
               const cls = `team-row${m.status === 'declined' ? ' team-declined' : ''}`
@@ -383,21 +408,22 @@ function TeamView({ plan, onOpenPerson, currentUserId }) {
                 ? <button key={m.id} className={cls} onClick={() => onOpenPerson(m.personId, person)}>{body}</button>
                 : <div key={m.id} className={cls}>{body}</div>
             })}
-          </div>
-        </section>
-      ))}
-      {open > 0 && (
-        <section className="service-section">
-          <div className="home-section-head"><h2>Still needed</h2></div>
-          <div className="needed-chips">
-            {plan.needed.map(n => (
-              <span key={n.id || `${n.team}-${n.position}`} className="needed-chip">
-                {n.position}{n.quantity > 1 ? ` ×${n.quantity}` : ''}{n.team && <span>{n.team}</span>}
-              </span>
+            {t.spots.map(n => (
+              <div key={n.id || `${t.name}-${n.position}`} className="team-row team-open">
+                <span className="avatar team-avatar team-open-avatar" aria-hidden="true"><Plus size={16} strokeWidth={2.4} /></span>
+                <span className="team-main">
+                  <span className="team-name">{n.position}</span>
+                  <span className="team-pos">{n.quantity > 1 ? `${n.quantity} open` : 'Open'}</span>
+                </span>
+                {plan.canSchedule && t.teamId && (
+                  <button className="team-add" aria-label={`Add someone for ${n.position}`}
+                    onClick={() => onAddToSpot({ teamId: t.teamId, team: t.name, position: n.position, open: n.quantity })}>Add</button>
+                )}
+              </div>
             ))}
           </div>
         </section>
-      )}
+      ))}
     </>
   )
 }

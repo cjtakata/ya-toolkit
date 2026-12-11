@@ -1665,3 +1665,44 @@ textarea.item-field { resize: vertical; min-height: 96px; }
   font-family: inherit; font-size: var(--fs-subhead); font-weight: var(--fw-bold); cursor: pointer;
 }
 .item-delete-go:disabled { opacity: .6; cursor: default; }
+
+/* ── Open spots on the Team tab, and filling one (ServiceSpotSheet.jsx) ── */
+.chip-notsent { background: #eef0f4; color: var(--muted); }
+.team-open-avatar {
+  display: flex; align-items: center; justify-content: center; flex-shrink: 0; border-radius: 50%;
+  border: 1.5px dashed #c5cad3; background: none; color: var(--muted);
+}
+.team-open .team-pos { color: var(--amber-deep); font-weight: var(--fw-semibold); }
+.team-add {
+  flex-shrink: 0; border: none; border-radius: var(--r-pill); padding: 6px 14px;
+  background: var(--primary-light); color: var(--primary-ink); cursor: pointer;
+  font-family: inherit; font-size: var(--fs-footnote); font-weight: var(--fw-bold);
+  -webkit-tap-highlight-color: transparent;
+}
+.team-add:active { background: var(--primary-soft); }
+.spot-sub { margin: -6px 0 0; text-align: center; font-size: var(--fs-subhead); color: var(--muted); }
+.spot-note { margin: -8px 0 0; }
+.spot-person {
+  display: flex; align-items: center; gap: 12px; width: 100%; padding: 10px 14px;
+  border: none; background: none; font-family: inherit; color: var(--text); text-align: left;
+  -webkit-tap-highlight-color: transparent;
+}
+.spot-person + .spot-person { border-top: 1px solid var(--border); }
+button.spot-person { cursor: pointer; }
+button.spot-person:active { background: var(--bg); }
+.spot-off .team-name { color: var(--muted); }
+.spot-out { opacity: .65; }
+.spot-who { display: flex; flex-direction: column; align-items: center; gap: 4px; text-align: center; }
+.spot-who-avatar { width: 56px; height: 56px; font-size: 19px; margin-bottom: 4px; }
+.spot-who strong { font-size: var(--fs-headline); }
+.spot-who span { font-size: var(--fs-subhead); color: var(--muted); }
+.spot-setting { display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 12px 14px; }
+.spot-setting + .item-fact { border-top: 1px solid var(--border); }
+.spot-setting > span { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.spot-setting-name { font-size: 15px; font-weight: var(--fw-semibold); }
+.spot-setting-why { font-size: var(--fs-footnote); color: var(--muted); }
+.spot-ask {
+  width: 100%; border: none; border-radius: var(--r-lg); padding: 14px; cursor: pointer;
+  background: var(--primary); color: #fff; font-family: inherit; font-size: var(--fs-body); font-weight: var(--fw-bold);
+}
+.spot-ask:disabled { opacity: .6; cursor: default; }

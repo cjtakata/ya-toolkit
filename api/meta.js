@@ -1,6 +1,6 @@
 import { requireAuth, isAdmin } from './_lib/auth.js'
 import { getFieldOptions, FIELD } from './_lib/pco.js'
-import { upcomingServices, serviceDetail, canEditServices, updateItem, addItem, deleteItem } from './_lib/services.js'
+import { upcomingServices, serviceDetail, canEditServices, canScheduleServices, updateItem, addItem, deleteItem, spotCandidates, schedulePerson, unschedulePerson } from './_lib/services.js'
 
 // GET /api/meta → the Crew and YA Status options, straight from PCO, so the
 // pickers always match what /api/person will accept.
@@ -15,6 +15,10 @@ import { upcomingServices, serviceDetail, canEditServices, updateItem, addItem, 
 // POST   /api/meta?plan=<id>  { fields, afterId } → add an item below afterId (or at the end)
 // DELETE /api/meta?plan=<id>&item=<id>  { before } → remove one item
 //   (all three for Services editors only; see canEditServices)
+// GET    /api/meta?plan=<id>&team=<id>&position=<name> → who could fill that open spot
+// POST   /api/meta?plan=<id>&schedule=1  { teamId, position, personId, sendNow, note } → ask them
+// DELETE /api/meta?plan=<id>&member=<id> → Undo: take back a request just made
+//   (these three for Services schedulers and up; see canScheduleServices)
 const SERVICES_MS = 60_000
 const _services = new Map()   // key → { at, data }
 
@@ -30,7 +34,10 @@ export default async function handler(req, res) {
   const user = await requireAuth(req, res)
   if (!user) return
 
-  const { services, plan, item, fresh } = req.query || {}
+  const { services, plan, item, fresh, team, position, schedule, member } = req.query || {}
+  if (plan && ((req.method === 'GET' && team) || (req.method === 'POST' && schedule) || (req.method === 'DELETE' && member))) {
+    return scheduleSpot(req, res, user, String(plan), { team, position, member })
+  }
   if (plan && (req.method === 'PATCH' || req.method === 'DELETE') && item) return changeOrder(req, res, user, String(plan), String(item))
   if (plan && req.method === 'POST' && !item) return changeOrder(req, res, user, String(plan), null)
   if (req.method !== 'GET') return res.status(405).json({ error: 'Not allowed' })
@@ -39,7 +46,7 @@ export default async function handler(req, res) {
     try {
       const data = plan
         ? await cached(`plan:${plan}:${user.id}`, !!fresh, async () =>
-            serviceDetail(String(plan), user.id, await canEditServices(user, isAdmin(user))))
+            serviceDetail(String(plan), user.id, await canEditServices(user, isAdmin(user)), await canScheduleServices(user, isAdmin(user))))
         : services === 'past'
           ? await cached(`past:${user.id}`, !!fresh, () => upcomingServices(user.id, 'past'))
           : await cached(`list:${user.id}`, !!fresh, () => upcomingServices(user.id))
@@ -86,5 +93,33 @@ async function changeOrder(req, res, user, plan, item) {
     if (err.message === 'bad item' || err.message === 'bad length') return res.status(400).json({ error: "That item can't be changed here." })
     if (/^PCO 40[13]/.test(err.message)) return res.status(502).json({ error: "Planning Center didn't let the Toolkit change this service." })
     return res.status(500).json({ error: "Couldn't save to Planning Center. Pull down to see what's there now." })
+  }
+}
+
+// Put someone on an open spot from the Team tab: see who could fill it (GET),
+// ask one of them (POST), or take that back right after (DELETE, for Undo).
+async function scheduleSpot(req, res, user, plan, { team, position, member }) {
+  res.setHeader('Cache-Control', 'private, no-store')
+  if (!(await canScheduleServices(user, isAdmin(user)))) {
+    return res.status(403).json({ error: 'Only Services schedulers in Planning Center can put people on a team.' })
+  }
+  const body = typeof req.body === 'string' ? (() => { try { return JSON.parse(req.body) } catch { return {} } })() : (req.body || {})
+  try {
+    if (req.method === 'GET') return res.json(await spotCandidates(plan, String(team), String(position || ''), user.id))
+    const out = req.method === 'POST'
+      ? await schedulePerson(plan, { teamId: body.teamId, position: body.position, personId: body.personId, sendNow: !!body.sendNow, note: body.note }, user.id)
+      : await unschedulePerson(plan, String(member))
+    for (const key of _services.keys()) if (key.startsWith(`plan:${plan}:`) || key.startsWith('list:')) _services.delete(key)
+    return res.json({ ok: true, ...out })
+  } catch (err) {
+    console.error(`meta.js ${req.method} schedule error:`, err)
+    if (err.message === 'filled') return res.status(409).json({ error: 'That spot is already filled in Planning Center.' })
+    if (err.message === 'past') return res.status(400).json({ error: 'This service has already happened.' })
+    if (err.message === 'not free') return res.status(409).json({ error: "They're already on this service, blocked out, or said no to it." })
+    if (err.message === 'not on team') return res.status(400).json({ error: "They aren't on this team in Planning Center." })
+    if (err.message === 'changed') return res.status(409).json({ error: "They've already answered or been changed in Planning Center, so this can't be undone here." })
+    if (err.message === 'bad spot' || err.message === 'bad plan') return res.status(400).json({ error: "That spot can't be filled here." })
+    if (/^PCO 40[13]/.test(err.message)) return res.status(502).json({ error: "Planning Center didn't let the Toolkit schedule people on this service." })
+    return res.status(500).json({ error: "Couldn't reach Planning Center. Pull down to see what's there now." })
   }
 }
