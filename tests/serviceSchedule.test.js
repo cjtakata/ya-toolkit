@@ -88,7 +88,7 @@ test('asks a free person: one PlanPerson, Unconfirmed, replies to the team leade
   plan1()
   on('POST', /\/plans\/1\/team_members$/, { data: { id: '777', type: 'PlanPerson' } })
   const r = await schedulePerson('1', { teamId: '50', position: 'Vocals', personId: '1', sendNow: true, note: ' See you at 6 ' }, '99')
-  assert.deepEqual(r, { memberId: '777', name: 'Hannah Lleras', position: 'Vocals', team: 'Band', sent: true })
+  assert.deepEqual(r, { memberId: '777', personId: '1', name: 'Hannah Lleras', position: 'Vocals', team: 'Band', startsAt: START, sent: true })
   assert.equal(writes().length, 1)
   assert.deepEqual(writes()[0].body.data.attributes, {
     person_id: 1, team_id: 50, status: 'U', team_position_name: 'Vocals',

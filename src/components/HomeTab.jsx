@@ -1,6 +1,6 @@
 import usePullToRefresh from './usePullToRefresh.jsx'
 import { useMemo, useState } from 'react'
-import { UserRoundSearch, Hand, Clock, MessageCircleHeart, PartyPopper, RefreshCw, AtSign, AlarmClock, MessageSquareText, CheckCheck } from 'lucide-react'
+import { UserRoundSearch, Hand, Clock, MessageCircleHeart, PartyPopper, RefreshCw, AtSign, AlarmClock, MessageSquareText, CheckCheck, CalendarCheck } from 'lucide-react'
 import CardRow from './CardRow.jsx'
 import InstallBanner from './InstallBanner.jsx'
 import { inCrew } from './badgeCount.js'
@@ -8,6 +8,7 @@ import { timeAgo } from './cardMeta.js'
 import { CREW_LABEL } from './listMeta.js'
 import { needsYou } from './needsYou.js'
 import { howLong } from './overdue.js'
+import { dateTitle, timeOf } from './servicesFormat.js'
 
 const PREVIEW = 6
 
@@ -27,6 +28,7 @@ const byNewest = key => (a, b) => (b[key] || '').localeCompare(a[key] || '')
 export default function HomeTab({
   greetName, cards, cardsError, cardsLoading, onRefresh, myCrew = 'all', currentUser,
   selectedId, onSelect, onSeeAll, onClaim, busyCard, onPullRefresh, onPullSearch, unread = [],
+  asks = [], onOpenAsk,
 }) {
   const ptr = usePullToRefresh(onPullRefresh, onPullSearch)
   const [showAllDone, setShowAllDone] = useState(false)
@@ -99,6 +101,29 @@ export default function HomeTab({
             </ul>
           )}
         </section>
+
+        {/* Requests to serve that Planning Center sent me and I haven't
+            answered. Only shown when there's one; tapping opens the service. */}
+        {asks.length > 0 && (
+          <section className="home-section" id="home-serve">
+            <div className="home-section-head">
+              <h2>Asked to serve · {asks.length}</h2>
+            </div>
+            <ul className="mention-list needs-list">
+              {asks.map(a => (
+                <li key={a.memberId}>
+                  <button className="mention-row need-serve" onClick={() => onOpenAsk?.(a.planId)}>
+                    <CalendarCheck size={16} className="mention-row-icon" />
+                    <span className="mention-row-body">
+                      <span><b>{[a.team, a.position].filter(Boolean).join(' · ') || 'A YA team'}</b> on {dateTitle(a.startsAt)}</span>
+                      <span className="mention-row-quote">{timeOf(a.startsAt) ? `${timeOf(a.startsAt)} · ` : ''}Waiting on your answer in Planning Center</span>
+                    </span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
 
         <div className="stat-grid">
           <button className="stat stat-amber" onClick={() => jump('home-waiting')}>

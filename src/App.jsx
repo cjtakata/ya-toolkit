@@ -176,13 +176,23 @@ function AuthenticatedApp({ user, onUserChange, onLogout }) {
     .then(data => setMentions(Array.isArray(data) ? data : []))
     .catch(() => {}), [])
 
+  // Requests to serve waiting on my answer: the upcoming YA services where
+  // Planning Center has asked me and I haven't said yes or no (api/_lib/services.js,
+  // me.asked). Home lists them; the Services tab shows how many.
+  const [asks, setAsks] = useState([])
+  const loadAsks = useCallback((fresh = false) => fetch('/api/meta?services=1' + (fresh ? '&fresh=1' : ''))
+    .then(r => (r.ok ? r.json() : Promise.reject(new Error('services'))))
+    .then(list => setAsks(Array.isArray(list) ? list.flatMap(s => (s.me?.asked || []).map(a => ({
+      ...a, planId: s.id, startsAt: s.startsAt, title: s.title,
+    }))) : [])), [])
+
   useEffect(() => {
-    loadCards(); loadMentions()
+    loadCards(); loadMentions(); loadAsks().catch(() => {})
     // Pick up claims from other leaders when the app comes back to the foreground
-    function onVisible() { if (document.visibilityState === 'visible') { loadCards(); loadMentions() } }
+    function onVisible() { if (document.visibilityState === 'visible') { loadCards(); loadMentions(); loadAsks().catch(() => {}) } }
     document.addEventListener('visibilitychange', onVisible)
     return () => document.removeEventListener('visibilitychange', onVisible)
-  }, [loadCards, loadMentions])
+  }, [loadCards, loadMentions, loadAsks])
 
   // extra: { leaderId } for an admin's 'assign'
   async function handleCardAction(card, action, extra = {}) {
@@ -213,12 +223,13 @@ function AuthenticatedApp({ user, onUserChange, onLogout }) {
     const results = await Promise.allSettled([
       loadCards(true).finally(step),
       loadMentions(),
+      loadAsks(true).catch(() => {}),
       fetch('/api/people?fresh=1').then(r => r.ok ? r.json() : Promise.reject(new Error('people')))
         .then(data => { if (Array.isArray(data)) setPeople(data) })
         .finally(step),
     ])
     if (results.some(r => r.status === 'rejected')) throw new Error("Couldn't refresh")
-  }, [loadCards, loadMentions])
+  }, [loadCards, loadMentions, loadAsks])
 
   const [loadProgress, setLoadProgress] = useState(30)
   const [loadLabel, setLoadLabel]       = useState('Loading people…')
@@ -290,6 +301,13 @@ function AuthenticatedApp({ user, onUserChange, onLogout }) {
     window.addEventListener('popstate', onPop)
     return () => window.removeEventListener('popstate', onPop)
   }, [])
+
+  // A request to serve on Home opens that service's Team tab.
+  function openAsk(planId) {
+    setSelectedId(null)
+    setService({ id: String(planId), view: 'team' })
+    setTab('services')
+  }
 
   function changeTab(t) {
     if (!TABS.includes(t)) return
@@ -496,6 +514,8 @@ function AuthenticatedApp({ user, onUserChange, onLogout }) {
             onSelect={setSelectedId}
             onSeeAll={openSearch}
             unread={mentions}
+            asks={asks}
+            onOpenAsk={openAsk}
           />
         </div>
         {/* Search stays mounted so filters survive switching tabs */}
@@ -544,7 +564,7 @@ function AuthenticatedApp({ user, onUserChange, onLogout }) {
           </div>
         </div>
         </div>
-        <TabBar tab={tab} onChange={changeTab} user={user} badge={waitingCount} />
+        <TabBar tab={tab} onChange={changeTab} user={user} badge={waitingCount} serviceBadge={asks.length} />
         </div>
         {!isPhone && <DetailPanel {...detailProps(selectedPerson)} />}
       </div>

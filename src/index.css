@@ -1410,6 +1410,7 @@ a.notif-go { text-decoration: none; }
 .need-urgent .mention-row-icon { color: var(--red-ink); }
 .need-new .mention-row-icon { color: var(--amber-ink); }
 .need-note .mention-row-icon { color: var(--muted); }
+.need-serve .mention-row-icon { color: var(--primary-ink); }
 .needs-empty { display: flex; align-items: center; gap: 10px; color: var(--muted); }
 
 

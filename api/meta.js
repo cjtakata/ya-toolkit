@@ -1,4 +1,5 @@
 import { requireAuth, isAdmin } from './_lib/auth.js'
+import { askedNow } from './_lib/serveAsks.js'
 import { getFieldOptions, FIELD } from './_lib/pco.js'
 import { upcomingServices, serviceDetail, canEditServices, canScheduleServices, updateItem, addItem, deleteItem, spotCandidates, schedulePerson, unschedulePerson } from './_lib/services.js'
 
@@ -17,6 +18,7 @@ import { upcomingServices, serviceDetail, canEditServices, canScheduleServices, 
 //   (all three for Services editors only; see canEditServices)
 // GET    /api/meta?plan=<id>&team=<id>&position=<name> → who could fill that open spot
 // POST   /api/meta?plan=<id>&schedule=1  { teamId, position, personId, sendNow, note } → ask them
+//   (with sendNow, they also get a push if they have the Toolkit's notifications on)
 // DELETE /api/meta?plan=<id>&member=<id> → Undo: take back a request just made
 //   (these three for Services schedulers and up; see canScheduleServices)
 const SERVICES_MS = 60_000
@@ -110,6 +112,12 @@ async function scheduleSpot(req, res, user, plan, { team, position, member }) {
       ? await schedulePerson(plan, { teamId: body.teamId, position: body.position, personId: body.personId, sendNow: !!body.sendNow, note: body.note }, user.id)
       : await unschedulePerson(plan, String(member))
     for (const key of _services.keys()) if (key.startsWith(`plan:${plan}:`) || key.startsWith('list:')) _services.delete(key)
+    // A request that went out now: push it to the person (_lib/serveAsks.js).
+    // A penciled-in one waits until it's sent in Planning Center.
+    if (req.method === 'POST' && out.sent) {
+      await askedNow({ ...out, planId: plan }, user.global_name || '')
+        .catch(err => console.error('serve push failed:', err.message))
+    }
     return res.json({ ok: true, ...out })
   } catch (err) {
     console.error(`meta.js ${req.method} schedule error:`, err)

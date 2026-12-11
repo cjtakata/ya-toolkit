@@ -48,3 +48,9 @@ and each guest with new notes counts once.
 
 - Guests someone else claimed and hasn't texted (Home's "Claimed by others" list).
 - Likes, check-ins, status changes and other history.
+- Requests to serve. Those have their own "Asked to serve" list just below
+  (shown only when there's one): each upcoming YA service where Planning Center
+  sent you a request you haven't answered. Penciled-in requests that haven't
+  been sent aren't listed. They count on the Services tab, not in "Needs you"
+  or the app-icon badge, and a push goes out once per request
+  (api/_lib/serveAsks.js).

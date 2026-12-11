@@ -27,7 +27,9 @@ export const NAV_TABS = [
 // 1.8 keeps the current tab's pill snug around its icon and name.
 const GROW = 1.8
 
-export default function TabBar({ tab, onChange, user, badge = 0 }) {
+// badge: guests waiting on me (Home). serviceBadge: requests to serve waiting
+// on my answer (Services).
+export default function TabBar({ tab, onChange, user, badge = 0, serviceBadge = 0 }) {
   const name     = user.global_name || user.username || '?'
   const initials = initialsOf(name)
   const index    = Math.max(0, NAV_TABS.findIndex(t => t.key === tab))
@@ -53,6 +55,7 @@ export default function TabBar({ tab, onChange, user, badge = 0 }) {
                 </span>
                 <span className="tabbar-label" aria-hidden="true">{label}</span>
                 {key === 'home' && badge > 0 && <span className="tabbar-badge">{badge > 99 ? '99+' : badge}</span>}
+                {key === 'services' && serviceBadge > 0 && <span className="tabbar-badge">{serviceBadge > 99 ? '99+' : serviceBadge}</span>}
               </span>
             </button>
           )

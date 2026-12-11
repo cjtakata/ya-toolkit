@@ -10,6 +10,7 @@
 //   spotCandidates(planId, teamId, position, userId) → who could fill one open spot
 //   schedulePerson(planId, spot, userId) → asks one person to fill an open spot
 //   unschedulePerson(planId, memberId) → takes back a request the Toolkit just made (Undo)
+//   openAsks() → every request waiting on an answer on the upcoming services
 //
 // The writes are these: one service order item at a time (its title, length,
 // notes (its description) and "Person" note), and one person at a time onto
@@ -85,9 +86,35 @@ async function neededPositions(planId) {
   }
 }
 
+// The signed-in leader's part in one service. asked: the requests Planning
+// Center has sent them that they haven't answered yet (penciled-in requests
+// that haven't been sent don't count: they haven't been asked).
 const myRole = (members, userId) => {
   const mine = members.filter(m => String(m.personId) === String(userId) && m.status !== 'declined')
-  return mine.length ? { positions: mine.map(m => m.position).filter(Boolean), confirmed: mine.every(m => m.status === 'confirmed') } : null
+  if (!mine.length) return null
+  return {
+    positions: mine.map(m => m.position).filter(Boolean),
+    confirmed: mine.every(m => m.status === 'confirmed'),
+    asked:     mine.filter(isAsk).map(m => ({ memberId: m.id, team: m.team, position: m.position })),
+  }
+}
+
+// A request that's out and waiting on an answer: Unconfirmed and sent.
+const isAsk = m => m.status === 'waiting' && !m.notSent && !!m.personId
+
+// Every open request on the upcoming YA services (the same services the list
+// shows), for the daily push to people who were asked in Planning Center.
+//   → [{ memberId, personId, name, team, position, planId, startsAt }]
+export async function openAsks() {
+  const page = await pcoFetch(`${base()}/plans?filter=future&order=sort_date&per_page=${UPCOMING}&include=plan_times`)
+  const plans = page.data || [], included = page.included || []
+  const rosters = await eachLimited(plans, 4, p =>
+    roster(p.id).catch(err => { console.error('services: roster failed', p.id, err.message); return [] }))
+  return plans.flatMap((p, i) => {
+    const { startsAt } = mainTime(timesFor(p, included), p.attributes.sort_date)
+    return rosters[i].filter(isAsk).map(m =>
+      ({ memberId: m.id, personId: String(m.personId), name: m.name, team: m.team, position: m.position, planId: String(p.id), startsAt }))
+  })
 }
 
 // when: 'upcoming' (next few, soonest first) or 'past' (last few, newest first)
@@ -498,7 +525,10 @@ export async function schedulePerson(planId, spot = {}, userId = null) {
   const { data } = await pcoFetch(`${base()}/plans/${planId}/team_members`, {
     method: 'POST', body: JSON.stringify({ data: { type: 'PlanPerson', attributes } }),
   })
-  return { memberId: String(data.id), name: who.name, position: list.position, team: list.team, sent: !!spot.sendNow }
+  return {
+    memberId: String(data.id), personId: String(personId), name: who.name, position: list.position, team: list.team,
+    startsAt: list.startsAt, sent: !!spot.sendNow,
+  }
 }
 
 // Undo, for a request the Toolkit made moments ago: takes them off the plan.

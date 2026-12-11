@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Bell, BellOff, AtSign, UserPlus, RefreshCw, Smartphone, X, TriangleAlert, AlarmClock } from 'lucide-react'
+import { Bell, BellOff, AtSign, UserPlus, RefreshCw, Smartphone, X, TriangleAlert, AlarmClock, CalendarCheck } from 'lucide-react'
 import Avatar from './Avatar.jsx'
 import { LIST_META } from './listMeta.js'
 import { stamp } from './teamStats.js'
@@ -12,6 +12,7 @@ const KIND = {
   test:     { Icon: Bell,     label: 'Test' },
   alert:    { Icon: TriangleAlert, label: 'Needs a card' },
   overdue:  { Icon: AlarmClock, label: 'Overdue reminder' },
+  serve:    { Icon: CalendarCheck, label: 'Asked to serve' },
 }
 const RESULT = {
   push: {
