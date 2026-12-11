@@ -11,7 +11,7 @@ import { LIST_META } from './components/listMeta.js'
 import HomeTab, { inCrew } from './components/HomeTab.jsx'
 import ProfileTab from './components/ProfileTab.jsx'
 import HelpGuide from './components/HelpGuide.jsx'
-import GesturesGuide from './components/GesturesGuide.jsx'
+import GestureTour from './components/GestureTour.jsx'
 import TeamStats from './components/TeamStats.jsx'
 import CrewCoverage from './components/CrewCoverage.jsx'
 import LeaderNotifications from './components/LeaderNotifications.jsx'
@@ -79,18 +79,17 @@ function SignedInGate() {
 }
 
 // URL hash routes: #/home · #/search · #/profile (the three tabs) · #/help (the guide)
-// · #/gestures (the gestures guide)
 // · #/team #/crews #/notifs #/attendance (sheets over Profile, admins)
 // · #/person/<id> (over the current tab). /help redirects to #/help (vercel.json).
 const TABS = NAV_TABS.map(t => t.key)
 // Sheets that open from the Profile tab; opened from a link, they open over it.
-const PROFILE_SHEETS = ['help', 'gestures', 'team', 'crews', 'notifs', 'attendance']
+const PROFILE_SHEETS = ['help', 'team', 'crews', 'notifs', 'attendance']
 function parseHashId() {
   const m = window.location.hash.match(/^#\/person\/(.+)$/)
   return m ? m[1] : null
 }
 function parseHashTab() {
-  const m = window.location.hash.match(/^#\/(home|search|profile|help|gestures|team|crews|notifs|attendance)$/)
+  const m = window.location.hash.match(/^#\/(home|search|profile|help|team|crews|notifs|attendance)$/)
   return m ? m[1] : null
 }
 
@@ -117,7 +116,6 @@ function AuthenticatedApp({ user, onUserChange, onLogout }) {
     return readUrlPreset() ? 'search' : 'home'
   })
   const [helpOpen, setHelpOpen]       = useState(() => parseHashTab() === 'help')
-  const [gesturesOpen, setGesturesOpen] = useState(() => parseHashTab() === 'gestures')
   const [teamOpen, setTeamOpen]       = useState(() => parseHashTab() === 'team')
   const [crewsOpen, setCrewsOpen]     = useState(() => parseHashTab() === 'crews')
   const [notifsOpen, setNotifsOpen]   = useState(() => parseHashTab() === 'notifs')
@@ -244,12 +242,12 @@ function AuthenticatedApp({ user, onUserChange, onLogout }) {
   // it); switching tabs just replaces the hash. Query-string filters are dropped
   // once applied so a reload doesn't re-apply them.
   useEffect(() => {
-    const newHash = selectedId ? `#/person/${selectedId}` : helpOpen ? '#/help' : gesturesOpen ? '#/gestures' : teamOpen ? '#/team' : crewsOpen ? '#/crews' : notifsOpen ? '#/notifs' : attOpen ? '#/attendance' : `#/${tab}`
+    const newHash = selectedId ? `#/person/${selectedId}` : helpOpen ? '#/help' : teamOpen ? '#/team' : crewsOpen ? '#/crews' : notifsOpen ? '#/notifs' : attOpen ? '#/attendance' : `#/${tab}`
     if (window.location.hash === newHash && !window.location.search) return
     const url = window.location.pathname + newHash
     if (selectedId && parseHashId() !== selectedId) history.pushState(null, '', url)
     else history.replaceState(null, '', url)
-  }, [selectedId, tab, helpOpen, gesturesOpen, teamOpen, crewsOpen, notifsOpen, attOpen])
+  }, [selectedId, tab, helpOpen, teamOpen, crewsOpen, notifsOpen, attOpen])
 
   // Handle browser back/forward
   useEffect(() => {
@@ -257,7 +255,6 @@ function AuthenticatedApp({ user, onUserChange, onLogout }) {
       setSelectedId(parseHashId())
       const t = parseHashTab()
       setHelpOpen(t === 'help')
-      setGesturesOpen(t === 'gestures')
       setTeamOpen(t === 'team')
       setCrewsOpen(t === 'crews')
       setNotifsOpen(t === 'notifs')
@@ -287,7 +284,25 @@ function AuthenticatedApp({ user, onUserChange, onLogout }) {
 
   // Quick search: pull down past refresh on Home or People, or ⌘K / Ctrl+K / "/".
   const quickSearchRef = useRef(null)
-  const openQuickSearch = useCallback(() => quickSearchRef.current?.open(), [])
+  const openQuickSearch = useCallback(() => {
+    quickSearchRef.current?.open()
+    tourSignal.current?.('search')
+  }, [])
+
+  // Gestures tour (Profile → Gestures tour): runs over the real Home page.
+  // Pulls tell it they happened through tourSignal; swipes show up as tab changes.
+  const [touring, setTouring] = useState(false)
+  const tourSignal = useRef(null)
+  const endTour = useCallback(() => setTouring(false), [])
+  function startTour() {
+    setSelectedId(null)
+    setTab('home')
+    setTouring(true)
+  }
+  const pullRefresh = useCallback(report => {
+    tourSignal.current?.('refresh')
+    return refreshAll(report)
+  }, [refreshAll])
   useEffect(() => {
     function onKey(e) {
       const typing = e.target.closest?.('input, textarea, select, [contenteditable="true"]')
@@ -437,7 +452,7 @@ function AuthenticatedApp({ user, onUserChange, onLogout }) {
             cardsLoading={cardsLoading}
             cardsError={cardsError}
             onRefresh={() => loadCards(true)}
-            onPullRefresh={refreshAll}
+            onPullRefresh={pullRefresh}
             onPullSearch={openQuickSearch}
             onClaim={user.viewOnly ? null : claimFromList}
             busyCard={busyCard}
@@ -462,7 +477,7 @@ function AuthenticatedApp({ user, onUserChange, onLogout }) {
             selectedId={selectedId}
             onSelect={setSelectedId}
             currentUser={currentUser}
-            onPullRefresh={refreshAll}
+            onPullRefresh={pullRefresh}
             onPullSearch={openQuickSearch}
           />
         </div>
@@ -471,7 +486,7 @@ function AuthenticatedApp({ user, onUserChange, onLogout }) {
             <div className="home-inner">
               <header className="section-head"><h1 className="section-title">Profile</h1></header>
               <ProfileTab onOpenHelp={() => setHelpOpen(true)}
-                onOpenGestures={() => setGesturesOpen(true)}
+                onOpenGestures={startTour}
                 onOpenTeam={user.isAdmin ? () => setTeamOpen(true) : null}
                 onOpenCrews={user.isAdmin ? () => setCrewsOpen(true) : null}
                 onOpenNotifs={user.isAdmin ? () => setNotifsOpen(true) : null}
@@ -486,6 +501,7 @@ function AuthenticatedApp({ user, onUserChange, onLogout }) {
         </div>
         {!isPhone && <DetailPanel {...detailProps(selectedPerson)} />}
       </div>
+      {touring && <GestureTour tab={tab} signal={tourSignal} onEnd={endTour} />}
       <QuickSearch ref={quickSearchRef} people={allPeople} cardsByPerson={cardsByPerson}
         currentUser={currentUser} onSelect={setSelectedId} />
       {isPhone && (
@@ -495,9 +511,6 @@ function AuthenticatedApp({ user, onUserChange, onLogout }) {
       )}
       <Sheet open={helpOpen} title="How it works" tall onClose={() => setHelpOpen(false)}>
         <HelpGuide isAdmin={!!user.isAdmin} />
-      </Sheet>
-      <Sheet open={gesturesOpen} title="Gestures" tall onClose={() => setGesturesOpen(false)}>
-        <GesturesGuide active={gesturesOpen} />
       </Sheet>
       {user.isAdmin && (
         <Sheet open={teamOpen} title="Leader reach-outs" tall onClose={() => setTeamOpen(false)}>

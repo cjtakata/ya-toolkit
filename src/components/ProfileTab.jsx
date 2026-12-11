@@ -102,7 +102,7 @@ export default function ProfileTab({ onOpenHelp, onOpenGestures, onOpenTeam, onO
               </button>
               {onOpenGestures && (
                 <button className="settings-row" onClick={onOpenGestures}>
-                  <span className="help-entry"><Hand size={17} />Gestures</span>
+                  <span className="help-entry"><Hand size={17} />Gestures tour</span>
                   <ChevronRight size={16} />
                 </button>
               )}
