@@ -6,9 +6,10 @@
 //   updateItem(planId, itemId, changes, before) → saves one item's details
 //   addItem(planId, fields, afterId) → adds an item (below afterId, or at the end)
 //   deleteItem(planId, itemId, before) → removes one item
+//   reorderItems(planId, ids, before) → puts the plan's items in a new order
 //
-// The only writes are these three, on one service order item at a time: its
-// title, length, notes (its description) and "Person" note. Plans come from the one service type
+// The only writes are these four: one service order item at a time (its
+// title, length, notes (its description) and "Person" note), and the order. Plans come from the one service type
 // in ministry.config.js (MINISTRY.pco.services.serviceType).
 import { pcoFetch, pcoFetchAll, authHeader } from './pco.js'
 import { peopleById } from './person.js'
@@ -183,6 +184,8 @@ export async function serviceDetail(planId, userId, canEdit = false) {
     canEdit:   !!canEdit,
     times:     times.map(t => ({ name: t.attributes.name || '', type: t.attributes.time_type, startsAt: t.attributes.starts_at, endsAt: t.attributes.ends_at })),
     sections:  buildSections(items, main.startsAt),
+    // Every item in order, headers included, for moving items around.
+    order:     items.map(i => ({ id: i.id, type: i.type, title: i.title })),
     team:      members.sort((a, b) => a.teamSeq - b.teamSeq || a.team.localeCompare(b.team)),
     needed,
     me:        myRole(members, userId),
@@ -339,4 +342,28 @@ export async function deleteItem(planId, itemId, before = null) {
   if (before && 'title' in before && clean(before.title, 200) !== clean(item.attributes.title, 200)) throw new Error('changed')
   await pcoDelete(path)
   return { deleted: true }
+}
+
+// Puts every item in the plan (headers included) in the order given. `before`
+// is the order the app showed; if Planning Center's order or items have
+// changed since, nothing moves.
+export async function reorderItems(planId, ids = [], before = null) {
+  if (!/^\d+$/.test(String(planId))) throw new Error('bad item')
+  if (!Array.isArray(ids) || !ids.length || !ids.every(id => /^\d+$/.test(String(id)))) throw new Error('bad order')
+  const wanted = ids.map(String)
+  const { data } = await pcoFetchAll(`${base()}/plans/${planId}/items?per_page=100`)
+  const now = data.sort((a, b) => a.attributes.sequence - b.attributes.sequence).map(i => String(i.id))
+  if (before && (!Array.isArray(before) || before.map(String).join() !== now.join())) throw new Error('changed')
+  if (new Set(wanted).size !== wanted.length || wanted.length !== now.length || !wanted.every(id => now.includes(id))) {
+    throw new Error('changed')
+  }
+  if (wanted.join() === now.join()) return { moved: false }
+  const url = `https://api.planningcenteronline.com${base()}/plans/${planId}/item_reorder`
+  const r = await fetch(url, {
+    method: 'POST',
+    headers: { Authorization: authHeader(), 'Content-Type': 'application/json' },
+    body: JSON.stringify({ data: { type: 'PlanItemReorder', attributes: { sequence: wanted } } }),
+  })
+  if (!r.ok) throw new Error(`PCO ${r.status} ${url}: ${(await r.text()).slice(0, 300)}`)
+  return { moved: true }
 }

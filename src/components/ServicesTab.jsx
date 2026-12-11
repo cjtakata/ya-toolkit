@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { ChevronLeft, ChevronRight, RefreshCw, CalendarX, Plus } from 'lucide-react'
+import { ChevronLeft, ChevronRight, RefreshCw, CalendarX, Plus, ChevronUp, ChevronDown, ArrowUpDown } from 'lucide-react'
 import usePullToRefresh from './usePullToRefresh.jsx'
 import useSwipeBack from './useSwipeBack.js'
 import Avatar from './Avatar.jsx'
@@ -10,8 +10,10 @@ import { weekdayOf, monthOf, dayOf, dateTitle, timeOf, shortTime, minutes, listO
 //   the list of upcoming (or the last 10 past) YA services, and a full page for one service with
 //   Order and Team tabs. Tapping an order item opens it in a sheet; Services
 //   editors can edit its details there (ServiceItemSheet.jsx), with Undo, add
-//   a new item below it or at the end of the order, and delete it (after a
-//   confirm, since Planning Center can't bring it back). The page replaces the list inside this tab, so the
+//   a new item below it or at the end of the order, delete it (after a
+//   confirm, since Planning Center can't bring it back), and move items
+//   ("Move items" on the order, or "Move" in an item's sheet: up/down arrows,
+//   then Save, with Undo). The page replaces the list inside this tab, so the
 //   tab bar stays, and "< Services" goes back. Tapping someone on Team opens
 //   their profile sheet like anywhere else in the app.
 // Data: /api/meta?services=1 (or =past) and /api/meta?plan=<id> (api/_lib/services.js).
@@ -185,6 +187,24 @@ function ServicePage({ id, summary, view, onView, onBack, onOpenPerson, onPullSe
     ? { id: `new:${adding.afterId || 'end'}`, isNew: true, type: 'item', title: '', length: 0, note: '', person: '', at: null, ...adding }
     : items.find(it => it.id === itemId) || null
   const closeSheet = () => { setItemId(null); setAdding(null) }
+  // Moving items: the order being arranged (every item id, headers included)
+  // and the item to show first, or null when not moving.
+  const [moving, setMoving] = useState(null)   // { ids, focus, saving, error }
+  const startMove = focus => { setItemId(null); setAdding(null); setMoving({ ids: plan.order.map(o => o.id), focus: focus || null, saving: false, error: '' }) }
+  const saveMove = async () => {
+    const before = plan.order.map(o => o.id)
+    if (moving.ids.join() === before.join()) { setMoving(null); return }
+    setMoving(m => ({ ...m, saving: true, error: '' }))
+    try {
+      await send('PUT', null, { ids: moving.ids, before })
+      setMoving(null)
+      showToast({ kind: 'move', itemId: 'order', back: before, current: moving.ids, text: 'Moved items in Planning Center' })
+    } catch (e) {
+      if (e.status === 409) setMoving(null)
+      else setMoving(m => ({ ...m, saving: false, error: e.message }))
+      if (e.status === 409) showToast({ kind: 'note', text: e.message }, 6000)
+    }
+  }
 
   // One write to Planning Center through /api/meta; the page reloads after.
   const send = async (method, itemPart, body) => {
@@ -225,7 +245,8 @@ function ServicePage({ id, summary, view, onView, onBack, onOpenPerson, onPullSe
     clearTimeout(undoTimer.current)
     setUndo(u => ({ ...u, busy: true }))
     try {
-      if (undo.kind === 'add') await send('DELETE', undo.itemId, { before: { title: undo.title } })
+      if (undo.kind === 'move') await send('PUT', null, { ids: undo.back, before: undo.current })
+      else if (undo.kind === 'add') await send('DELETE', undo.itemId, { before: { title: undo.title } })
       else await send('PATCH', undo.itemId, { changes: undo.back, before: undo.current })
       setUndo(null)
     } catch (e) {
@@ -272,28 +293,40 @@ function ServicePage({ id, summary, view, onView, onBack, onOpenPerson, onPullSe
           ) : view === 'team' ? (
             <TeamView plan={plan} onOpenPerson={onOpenPerson} currentUserId={currentUserId} />
           ) : (
-            <OrderView plan={plan} onOpenItem={setItemId}
-              onAdd={() => { const last = items[items.length - 1]; setAdding({ afterId: last?.id || null, afterTitle: last?.title || '' }) }} />
+            moving ? (
+              <MoveView plan={plan} moving={moving} onChange={ids => setMoving(m => ({ ...m, ids, error: '' }))}
+                onCancel={() => setMoving(null)} onSave={saveMove} />
+            ) : (
+              <OrderView plan={plan} onOpenItem={setItemId} onMove={() => startMove(null)}
+                onAdd={() => { const last = items[items.length - 1]; setAdding({ afterId: last?.id || null, afterTitle: last?.title || '' }) }} />
+            )
           )}
         </div>
       </div>
       <ItemSheet item={openItem} plan={plan} canEdit={!!plan?.canEdit}
         onClose={closeSheet} onSave={saveItem} onSaved={onSaved}
         onDelete={deleteItem} onDeleted={onDeleted}
-        onAddBelow={it => { setItemId(null); setAdding({ afterId: it.id, afterTitle: it.title }) }} />
+        onAddBelow={it => { setItemId(null); setAdding({ afterId: it.id, afterTitle: it.title }) }}
+        onMove={it => startMove(it.id)} />
       {undo && (
         <div className="service-toast" role="status">
           <span>{undo.error || (undo.busy ? 'Undoing…' : undo.text)}</span>
-          {!undo.error && !undo.busy && undo.itemId && undo.kind !== 'delete' && <button onClick={doUndo}>Undo</button>}
+          {!undo.error && !undo.busy && undo.itemId && !['delete', 'note'].includes(undo.kind) && <button onClick={doUndo}>Undo</button>}
         </div>
       )}
     </div>
   )
 }
 
-function OrderView({ plan, onOpenItem, onAdd }) {
-  const add = plan.canEdit && plan.canViewOrder && (
-    <button className="order-add" onClick={onAdd}><Plus size={17} strokeWidth={2.4} />Add item</button>
+function OrderView({ plan, onOpenItem, onAdd, onMove }) {
+  const editing = plan.canEdit && plan.canViewOrder
+  const add = editing && (
+    <div className="order-edit-row">
+      <button className="order-add" onClick={onAdd}><Plus size={17} strokeWidth={2.4} />Add item</button>
+      {(plan.order || []).filter(o => o.type !== 'header').length > 1 && (
+        <button className="order-add" onClick={onMove}><ArrowUpDown size={16} strokeWidth={2.4} />Move items</button>
+      )}
+    </div>
   )
   if (!plan.canViewOrder || !plan.sections.length) {
     return <>
@@ -315,6 +348,50 @@ function OrderView({ plan, onOpenItem, onAdd }) {
       </section>
     )
   })}{add}</>
+}
+
+// Moving items: the whole order (headers included, so an item can move into
+// another section), each item with up/down arrows. Nothing reaches Planning
+// Center until Save, which sends the new order in one go.
+function MoveView({ plan, moving, onChange, onCancel, onSave }) {
+  const byId = Object.fromEntries((plan.order || []).map(o => [o.id, o]))
+  const ids = moving.ids
+  const focusRef = useRef(null)
+  useEffect(() => { focusRef.current?.scrollIntoView({ block: 'center' }) }, [])
+  const move = (index, by) => {
+    const to = index + by
+    if (to < 0 || to >= ids.length) return
+    const next = ids.slice()
+    ;[next[index], next[to]] = [next[to], next[index]]
+    onChange(next)
+  }
+  const changed = ids.join() !== (plan.order || []).map(o => o.id).join()
+  return (
+    <div className="move-view">
+      <div className="move-bar">
+        <button className="item-sheet-btn" onClick={onCancel} disabled={moving.saving}>Cancel</button>
+        <span>Move items</span>
+        <button className="item-sheet-btn bold" onClick={onSave} disabled={moving.saving || !changed}>{moving.saving ? 'Saving…' : 'Save'}</button>
+      </div>
+      <p className="move-help">Use the arrows to move an item. Moving past a heading puts it in that section.</p>
+      {moving.error && <div className="home-error item-sheet-error">{moving.error}</div>}
+      <div className="move-list">
+        {ids.map((id, index) => {
+          const o = byId[id]
+          if (!o) return null
+          if (o.type === 'header') return <div key={id} className="move-header">{o.title || 'Section'}</div>
+          const focus = id === moving.focus
+          return (
+            <div key={id} className={`move-row${focus ? ' focus' : ''}${o.type === 'song' ? ' song' : ''}`} ref={focus ? focusRef : null}>
+              <span className="move-title">{o.title}</span>
+              <button aria-label={`Move ${o.title} up`} onClick={() => move(index, -1)} disabled={index === 0 || moving.saving}><ChevronUp size={20} /></button>
+              <button aria-label={`Move ${o.title} down`} onClick={() => move(index, 1)} disabled={index === ids.length - 1 || moving.saving}><ChevronDown size={20} /></button>
+            </div>
+          )
+        })}
+      </div>
+    </div>
+  )
 }
 
 function OrderItem({ it, timed, onOpen }) {

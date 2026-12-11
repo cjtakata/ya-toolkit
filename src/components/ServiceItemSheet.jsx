@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Minus, Plus, Eye, Trash2 } from 'lucide-react'
+import { Minus, Plus, Eye, Trash2, ArrowUpDown } from 'lucide-react'
 import Sheet from './Sheet.jsx'
 import { timeOf, minutes } from './servicesFormat.js'
 
@@ -17,7 +17,7 @@ import { timeOf, minutes } from './servicesFormat.js'
 
 const fieldsOf = it => ({ title: it.title || '', length: it.length || 0, note: it.note || '', person: it.person || '' })
 
-export default function ItemSheet({ item, plan, canEdit, onClose, onSave, onSaved, onDelete, onDeleted, onAddBelow }) {
+export default function ItemSheet({ item, plan, canEdit, onClose, onSave, onSaved, onDelete, onDeleted, onAddBelow, onMove }) {
   // Keep the last item while the sheet slides down.
   const [shown, setShown] = useState(item)
   useEffect(() => { if (item) setShown(item) }, [item])
@@ -174,6 +174,7 @@ export default function ItemSheet({ item, plan, canEdit, onClose, onSave, onSave
             ) : (
               <div className="item-actions">
                 <button className="item-action" onClick={() => onAddBelow(it)}><Plus size={17} strokeWidth={2.4} />Add item below</button>
+                <button className="item-action" onClick={() => onMove(it)}><ArrowUpDown size={16} strokeWidth={2.4} />Move</button>
                 <button className="item-action danger" onClick={() => { setError(''); setConfirmDelete(true) }}><Trash2 size={16} />Delete item</button>
               </div>
             )
