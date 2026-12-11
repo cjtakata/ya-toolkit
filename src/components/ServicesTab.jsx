@@ -3,11 +3,13 @@ import { ChevronLeft, ChevronRight, RefreshCw, CalendarX } from 'lucide-react'
 import usePullToRefresh from './usePullToRefresh.jsx'
 import useSwipeBack from './useSwipeBack.js'
 import Avatar from './Avatar.jsx'
+import ItemSheet from './ServiceItemSheet.jsx'
 import { weekdayOf, monthOf, dayOf, dateTitle, timeOf, shortTime, minutes, listOf } from './servicesFormat.js'
 
-// Services tab (read-only, from Planning Center Services):
+// Services tab (from Planning Center Services):
 //   the list of upcoming (or the last 10 past) YA services, and a full page for one service with
-//   Order and Team tabs. The page replaces the list inside this tab, so the
+//   Order and Team tabs. Tapping an order item opens it in a sheet; Services
+//   editors can edit its details there (ServiceItemSheet.jsx), with Undo. The page replaces the list inside this tab, so the
 //   tab bar stays, and "< Services" goes back. Tapping someone on Team opens
 //   their profile sheet like anywhere else in the app.
 // Data: /api/meta?services=1 (or =past) and /api/meta?plan=<id> (api/_lib/services.js).
@@ -169,6 +171,46 @@ function ServicePage({ id, summary, view, onView, onBack, onOpenPerson, onPullSe
   useEffect(() => { load().catch(() => {}) }, [load])
   const ptr = usePullToRefresh(() => load(true), onPullSearch)
 
+  // The item open in the sheet, and the last save (for Undo).
+  const [itemId, setItemId] = useState(null)
+  const [undo, setUndo] = useState(null)   // { itemId, title, back, current }
+  const undoTimer = useRef(null)
+  useEffect(() => () => clearTimeout(undoTimer.current), [])
+  const items = plan ? plan.sections.flatMap(sec => sec.items) : []
+  const openItem = items.find(it => it.id === itemId) || null
+
+  const saveItem = async (it, changes, before) => {
+    const r = await fetch(`/api/meta?plan=${id}&item=${it.id}`, {
+      method: 'PATCH', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ changes, before }),
+    })
+    const data = await r.json().catch(() => ({}))
+    if (r.status === 409) await load(true).catch(() => {})
+    if (!r.ok) throw Object.assign(new Error(data.error || "Couldn't save to Planning Center."), { status: r.status })
+    await load(true).catch(() => {})
+    return data
+  }
+  const onSaved = (it, changes, before) => {
+    clearTimeout(undoTimer.current)
+    // Undo puts back the fields that changed, if nobody has changed them since.
+    const back = Object.fromEntries(Object.keys(changes).map(k => [k, before[k]]))
+    const current = { ...before, ...changes }
+    setUndo({ itemId: it.id, title: changes.title || it.title, back, current, error: '' })
+    undoTimer.current = setTimeout(() => setUndo(null), 8000)
+  }
+  const doUndo = async () => {
+    if (!undo || undo.busy) return
+    clearTimeout(undoTimer.current)
+    setUndo(u => ({ ...u, busy: true }))
+    try {
+      await saveItem({ id: undo.itemId }, undo.back, undo.current)
+      setUndo(null)
+    } catch (e) {
+      setUndo(u => ({ ...u, busy: false, error: e.message }))
+      undoTimer.current = setTimeout(() => setUndo(null), 6000)
+    }
+  }
+
   const startsAt = plan?.startsAt || summary?.startsAt
   const me = plan?.me || summary?.me
   const done = startsAt && new Date(startsAt) < new Date()
@@ -207,15 +249,23 @@ function ServicePage({ id, summary, view, onView, onBack, onOpenPerson, onPullSe
           ) : view === 'team' ? (
             <TeamView plan={plan} onOpenPerson={onOpenPerson} currentUserId={currentUserId} />
           ) : (
-            <OrderView plan={plan} />
+            <OrderView plan={plan} onOpenItem={setItemId} />
           )}
         </div>
       </div>
+      <ItemSheet item={openItem} plan={plan} canEdit={!!plan?.canEdit}
+        onClose={() => setItemId(null)} onSave={saveItem} onSaved={onSaved} />
+      {undo && (
+        <div className="service-toast" role="status">
+          <span>{undo.error || (undo.busy ? 'Undoing…' : `Saved ${undo.title} to Planning Center`)}</span>
+          {!undo.error && !undo.busy && <button onClick={doUndo}>Undo</button>}
+        </div>
+      )}
     </div>
   )
 }
 
-function OrderView({ plan }) {
+function OrderView({ plan, onOpenItem }) {
   if (!plan.canViewOrder || !plan.sections.length) {
     return <div className="home-empty home-empty-quiet"><div><span>No order of service for this one yet.</span></div></div>
   }
@@ -228,27 +278,27 @@ function OrderView({ plan }) {
           <h2>{sec.title || 'Order'}{first ? ` · ${timeOf(first.at)}` : ''}</h2>
         </div>
         <div className="home-list">
-          {sec.items.map(it => <OrderItem key={it.id} it={it} timed={timed} />)}
+          {sec.items.map(it => <OrderItem key={it.id} it={it} timed={timed} onOpen={() => onOpenItem(it.id)} />)}
         </div>
       </section>
     )
   })
 }
 
-function OrderItem({ it, timed }) {
+function OrderItem({ it, timed, onOpen }) {
   const song = it.type === 'song'
   const detail = song ? [it.key && `Key of ${it.key}`, it.arrangement].filter(Boolean).join(' · ') : ''
   const len = minutes(it.length)
   return (
-    <div className={`order-item${song ? ' order-song' : ''}`}>
+    <button className={`order-item${song ? ' order-song' : ''}`} onClick={onOpen}>
       {timed && <span className="order-time">{shortTime(it.at)}</span>}
-      <div className="order-main">
-        <div className="order-title">{it.title}</div>
-        {detail && <div className="order-detail">{detail}</div>}
-        {it.note && <div className="order-note">{it.note}</div>}
-      </div>
+      <span className="order-main">
+        <span className="order-title">{it.title}</span>
+        {detail && <span className="order-detail">{detail}</span>}
+        {it.note && <span className="order-note">{it.note}</span>}
+      </span>
       {len && <span className="order-len">{len}</span>}
-    </div>
+    </button>
   )
 }
 

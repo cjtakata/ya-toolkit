@@ -1,15 +1,17 @@
-import { requireAuth } from './_lib/auth.js'
+import { requireAuth, isAdmin } from './_lib/auth.js'
 import { getFieldOptions, FIELD } from './_lib/pco.js'
-import { upcomingServices, serviceDetail } from './_lib/services.js'
+import { upcomingServices, serviceDetail, canEditServices, updateItem } from './_lib/services.js'
 
 // GET /api/meta → the Crew and YA Status options, straight from PCO, so the
 // pickers always match what /api/person will accept.
 //
 // The Services tab reads through here too, so the app keeps to Vercel Hobby's
-// 12 serverless functions (api/_lib/services.js; read-only):
+// 12 serverless functions (api/_lib/services.js):
 // GET /api/meta?services=1[&fresh=1]  → upcoming YA services
 // GET /api/meta?services=past[&fresh=1] → the last 10, newest first
-// GET /api/meta?plan=<id>[&fresh=1]   → one service: order, team, open spots
+// GET /api/meta?plan=<id>[&fresh=1]   → one service: order, team, open spots, canEdit
+// PATCH /api/meta?plan=<id>&item=<id>  { changes, before } → save one order item's
+//   title, length, notes and Person note (editors only; see canEditServices)
 const SERVICES_MS = 60_000
 const _services = new Map()   // key → { at, data }
 
@@ -25,12 +27,15 @@ export default async function handler(req, res) {
   const user = await requireAuth(req, res)
   if (!user) return
 
-  const { services, plan, fresh } = req.query || {}
+  const { services, plan, item, fresh } = req.query || {}
+  if (req.method === 'PATCH' && plan && item) return saveItem(req, res, user, String(plan), String(item))
+  if (req.method !== 'GET') return res.status(405).json({ error: 'Not allowed' })
   if (services || plan) {
     res.setHeader('Cache-Control', 'private, no-store')
     try {
       const data = plan
-        ? await cached(`plan:${plan}:${user.id}`, !!fresh, () => serviceDetail(String(plan), user.id))
+        ? await cached(`plan:${plan}:${user.id}`, !!fresh, async () =>
+            serviceDetail(String(plan), user.id, await canEditServices(user, isAdmin(user))))
         : services === 'past'
           ? await cached(`past:${user.id}`, !!fresh, () => upcomingServices(user.id, 'past'))
           : await cached(`list:${user.id}`, !!fresh, () => upcomingServices(user.id))
@@ -51,5 +56,26 @@ export default async function handler(req, res) {
   } catch (err) {
     console.error('meta.js error:', err)
     res.status(500).json({ error: "Couldn't load options from Planning Center" })
+  }
+}
+
+// Save one service order item from the Toolkit's item sheet.
+async function saveItem(req, res, user, plan, item) {
+  res.setHeader('Cache-Control', 'private, no-store')
+  if (!(await canEditServices(user, isAdmin(user)))) {
+    return res.status(403).json({ error: 'Only Services editors in Planning Center can change the order.' })
+  }
+  const body = typeof req.body === 'string' ? (() => { try { return JSON.parse(req.body) } catch { return {} } })() : (req.body || {})
+  try {
+    await updateItem(plan, item, body.changes || {}, body.before || null)
+    for (const key of _services.keys()) if (key.startsWith(`plan:${plan}:`)) _services.delete(key)
+    return res.json({ saved: true })
+  } catch (err) {
+    console.error('meta.js save item error:', err)
+    if (err.message === 'changed') return res.status(409).json({ error: 'Someone changed this item in Planning Center since you opened it. Here is the newer version.' })
+    if (err.message === 'needs title') return res.status(400).json({ error: 'Give the item a title.' })
+    if (err.message === 'bad item' || err.message === 'bad length') return res.status(400).json({ error: "That item can't be changed here." })
+    if (/^PCO 40[13]/.test(err.message)) return res.status(502).json({ error: "Planning Center didn't let the Toolkit change this service." })
+    return res.status(500).json({ error: "Couldn't save to Planning Center. Pull down to see what's there now." })
   }
 }
