@@ -1,6 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { ChevronLeft, ChevronRight, RefreshCw, CalendarX, Plus } from 'lucide-react'
-import usePullToRefresh from './usePullToRefresh.jsx'
+import usePullToSearch from './usePullToSearch.jsx'
+import useAutoRefresh from './useAutoRefresh.js'
+import UpdatedLine from './UpdatedLine.jsx'
+import { keepSame } from './freshness.js'
 import useSwipeBack from './useSwipeBack.js'
 import Avatar from './Avatar.jsx'
 import ItemSheet from './ServiceItemSheet.jsx'
@@ -18,6 +21,8 @@ import { weekdayOf, monthOf, dayOf, dateTitle, timeOf, shortTime, minutes, listO
 //   their team; Services schedulers get Add on each one, which opens a sheet
 //   to pick someone and ask them (ServiceSpotSheet.jsx), with Undo.
 // Data: /api/meta?services=1 (or =past) and /api/meta?plan=<id> (api/_lib/services.js).
+// Both keep themselves up to date while shown (useAutoRefresh.js): quietly,
+// swapping in only what changed, and never while a sheet or Undo is up.
 
 const SLIDE_MS = 340   // matches .services-pane's transition in index.css
 
@@ -33,13 +38,24 @@ export default function ServicesTab({ active, serviceId, view = 'order', onOpenS
   const [when, setWhen]   = useState('upcoming')
   const [lists, setLists] = useState({ upcoming: null, past: null })
   const [errs, setErrs]   = useState({ upcoming: '', past: '' })
-  const loadList = useCallback((which, fresh = false) =>
+  const [listAt, setListAt] = useState({ upcoming: null, past: null })   // when each list last loaded
+  // quiet: a background refresh, which keeps the list on screen if it fails.
+  const loadList = useCallback((which, fresh = false, quiet = false) =>
     getJson(`/api/meta?services=${which === 'past' ? 'past' : '1'}${fresh ? '&fresh=1' : ''}`)
       .then(data => {
-        setLists(prev => ({ ...prev, [which]: Array.isArray(data) ? data : [] }))
-        setErrs(prev => ({ ...prev, [which]: '' }))
+        setLists(prev => {
+          const next = keepSame(prev[which], Array.isArray(data) ? data : [])
+          return next === prev[which] ? prev : { ...prev, [which]: next }
+        })
+        setErrs(prev => (prev[which] ? { ...prev, [which]: '' } : prev))
+        setListAt(prev => ({ ...prev, [which]: Date.now() }))
       })
-      .catch(e => { setErrs(prev => ({ ...prev, [which]: e.message })); throw e }), [])
+      .catch(e => { if (!quiet) setErrs(prev => ({ ...prev, [which]: e.message })); throw e }), [])
+  // The list keeps itself up to date while it's the page you're looking at.
+  useAutoRefresh({
+    refresh: () => loadList(when, false, true), updatedAt: listAt[when],
+    paused: !active || !!serviceId, kick: when,
+  })
   useEffect(() => {
     if ((active || serviceId) && !lists[when] && !errs[when]) loadList(when).catch(() => {})
   }, [active, serviceId, when, lists, errs, loadList])
@@ -83,12 +99,13 @@ export default function ServicesTab({ active, serviceId, view = 'order', onOpenS
       <div ref={listRef} className={`services-pane services-list-pane${pushed ? ' pushed' : ''}`} aria-hidden={pushed || undefined}>
         <ServiceList when={when} onWhen={setWhen} list={lists[when]} error={errs[when]}
           onRetry={() => { setErrs(prev => ({ ...prev, [when]: '' })) }}
-          onOpen={onOpenService} onPullRefresh={() => loadList(when, true)} onPullSearch={onPullSearch}
-          profileButton={profileButton} />
+          onOpen={onOpenService} updatedAt={listAt[when]} onRefreshNow={() => loadList(when, true)}
+          onPullSearch={onPullSearch} profileButton={profileButton} />
       </div>
       {pageId && (
         <div ref={pageRef} data-no-swipe className={`services-pane services-page-pane${pushed && serviceId ? ' in' : ''}`}>
-          <ServicePage key={pageId} id={pageId} summary={summary} view={pageView} onView={onView} onBack={onBack}
+          <ServicePage key={pageId} id={pageId} active={active && serviceId === pageId}
+            summary={summary} view={pageView} onView={onView} onBack={onBack}
             onOpenPerson={onOpenPerson} onPullSearch={onPullSearch} profileButton={profileButton}
             currentUserId={currentUserId}
             onAnswered={() => { onAnswered?.(); loadList('upcoming', true).catch(() => {}) }} />
@@ -98,8 +115,8 @@ export default function ServicesTab({ active, serviceId, view = 'order', onOpenS
   )
 }
 
-function ServiceList({ when, onWhen, list, error, onRetry, onOpen, onPullRefresh, onPullSearch, profileButton }) {
-  const ptr = usePullToRefresh(onPullRefresh, onPullSearch)
+function ServiceList({ when, onWhen, list, error, onRetry, onOpen, updatedAt, onRefreshNow, onPullSearch, profileButton }) {
+  const ptr = usePullToSearch(onPullSearch)
   const past = when === 'past'
   return (
     <div className="home-scroll" ref={ptr.ref}>
@@ -109,6 +126,7 @@ function ServiceList({ when, onWhen, list, error, onRetry, onOpen, onPullRefresh
           <div>
             <h1 className="section-title">Services</h1>
             <span className="section-sub">{past ? 'The last 10 YA services' : 'Upcoming YA services'}</span>
+            <UpdatedLine at={list && updatedAt} onRefresh={onRefreshNow} />
           </div>
           {profileButton}
         </header>
@@ -169,15 +187,17 @@ function ServiceRow({ s, past, onOpen }) {
   )
 }
 
-function ServicePage({ id, summary, view, onView, onBack, onOpenPerson, onPullSearch, profileButton, currentUserId, onAnswered }) {
+function ServicePage({ id, active, summary, view, onView, onBack, onOpenPerson, onPullSearch, profileButton, currentUserId, onAnswered }) {
   const [plan, setPlan] = useState(null)
   const [error, setError] = useState('')
-  const load = useCallback((fresh = false) =>
+  const [planAt, setPlanAt] = useState(null)
+  // quiet: a background refresh, which keeps the page on screen if it fails.
+  const load = useCallback((fresh = false, quiet = false) =>
     getJson(`/api/meta?plan=${id}${fresh ? '&fresh=1' : ''}`)
-      .then(data => { setPlan(data); setError('') })
-      .catch(e => { setError(e.message); throw e }), [id])
+      .then(data => { setPlan(prev => keepSame(prev, data)); setError(''); setPlanAt(Date.now()) })
+      .catch(e => { if (!quiet) setError(e.message); throw e }), [id])
   useEffect(() => { load().catch(() => {}) }, [load])
-  const ptr = usePullToRefresh(() => load(true), onPullSearch)
+  const ptr = usePullToSearch(onPullSearch)
 
   // The item open in the sheet (or a new one being added), and the last
   // change (for Undo).
@@ -187,6 +207,12 @@ function ServicePage({ id, summary, view, onView, onBack, onOpenPerson, onPullSe
   const [spot, setSpot] = useState(null)       // the open spot being filled: { teamId, team, position, open }
   const undoTimer = useRef(null)
   useEffect(() => () => clearTimeout(undoTimer.current), [])
+  // Keep the page up to date while it's on screen, but not while an item or
+  // open spot sheet is up, or Undo is still on offer.
+  useAutoRefresh({
+    refresh: () => load(false, true), updatedAt: planAt,
+    paused: !active || !!itemId || !!adding || !!spot || !!undo, kick: view,
+  })
   const items = plan ? plan.sections.flatMap(sec => sec.items) : []
   const openItem = adding
     ? { id: `new:${adding.afterId || 'end'}`, isNew: true, type: 'item', title: '', length: 0, note: '', person: '', at: null, ...adding }
@@ -288,6 +314,7 @@ function ServicePage({ id, summary, view, onView, onBack, onOpenPerson, onPullSe
         <header className="section-head service-head">
           <h1 className="section-title">{startsAt ? dateTitle(startsAt) : 'Service'}</h1>
           {sub && <p className="service-sub">{sub}</p>}
+          <UpdatedLine at={plan && planAt} onRefresh={() => load(true)} />
         </header>
 
         {asked.map(a => <AskCard key={a.memberId} ask={a} onAnswer={answer} />)}

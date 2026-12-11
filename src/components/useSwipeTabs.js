@@ -110,7 +110,7 @@ export default function useSwipeTabs({ tabs, tab, onSwipe, enabled = true }) {
       const dx = t.clientX - g.x, dy = t.clientY - g.y
       if (!g.dir) {
         if (Math.abs(dx) < LOCK && Math.abs(dy) < LOCK) return
-        // Up/down, or pull-to-refresh already has it: leave it to the browser.
+        // Up/down, or pull-to-search already has it: leave it to the browser.
         if (e.defaultPrevented || Math.abs(dx) < Math.abs(dy) * RATIO) { g = null; return }
         g.dir = 'x'
         g.width = root.clientWidth || window.innerWidth

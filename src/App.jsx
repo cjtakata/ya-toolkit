@@ -23,6 +23,8 @@ import InstallPage from './components/InstallPage.jsx'
 import { INSTALL_PATH, isStandalone } from './components/install.js'
 import { badgeCount } from './components/badgeCount.js'
 import { setIconBadge, syncDeviceCrew } from './components/pushClient.js'
+import useAutoRefresh from './components/useAutoRefresh.js'
+import { keepSame } from './components/freshness.js'
 
 // On the home-screen app the page starts below iOS's opaque status bar, which is
 // tinted the page color and so looks like part of the screen. Padding the bottom
@@ -159,13 +161,15 @@ function AuthenticatedApp({ user, onUserChange, onLogout }) {
   const [cardsError, setCardsError]     = useState(false)
   const [busyCard, setBusyCard]         = useState(null)
 
-  const loadCards = useCallback((fresh = false) => {
-    setCardsLoading(true)
-    return fetch('/api/cards' + (fresh ? '?fresh=1' : ''))
-      .then(r => r.ok ? r.json() : Promise.reject())
-      .then(data => { setCards(Array.isArray(data) ? data : []); setCardsError(false) })
-      .catch(() => setCardsError(true))
-      .finally(() => setCardsLoading(false))
+  // quiet: a background refresh. No loading state, and a failure keeps what's
+  // on screen (and rejects, so the "Updated …" line doesn't move on).
+  const loadCards = useCallback((fresh = false, quiet = false) => {
+    if (!quiet) setCardsLoading(true)
+    const got = fetch('/api/cards' + (fresh ? '?fresh=1' : ''))
+      .then(r => r.ok ? r.json() : Promise.reject(new Error('cards')))
+      .then(data => { setCards(prev => keepSame(prev, Array.isArray(data) ? data : [])); setCardsError(false) })
+    if (quiet) return got
+    return got.catch(() => setCardsError(true)).finally(() => setCardsLoading(false))
   }, [])
 
   // Unread @mentions of me and new notes on my crew's guests (Home's "Needs
@@ -173,7 +177,7 @@ function AuthenticatedApp({ user, onUserChange, onLogout }) {
   const [mentions, setMentions] = useState([])
   const loadMentions = useCallback(() => fetch('/api/notes?mentions=1')
     .then(r => (r.ok ? r.json() : []))
-    .then(data => setMentions(Array.isArray(data) ? data : []))
+    .then(data => setMentions(prev => keepSame(prev, Array.isArray(data) ? data : [])))
     .catch(() => {}), [])
 
   // Requests to serve waiting on my answer: the upcoming YA services where
@@ -182,16 +186,13 @@ function AuthenticatedApp({ user, onUserChange, onLogout }) {
   const [asks, setAsks] = useState([])
   const loadAsks = useCallback((fresh = false) => fetch('/api/meta?services=1' + (fresh ? '&fresh=1' : ''))
     .then(r => (r.ok ? r.json() : Promise.reject(new Error('services'))))
-    .then(list => setAsks(Array.isArray(list) ? list.flatMap(s => (s.me?.asked || []).map(a => ({
+    .then(list => setAsks(prev => keepSame(prev, Array.isArray(list) ? list.flatMap(s => (s.me?.asked || []).map(a => ({
       ...a, planId: s.id, startsAt: s.startsAt, title: s.title,
-    }))) : [])), [])
+    }))) : []))), [])
 
+  // First load; after that the app keeps itself up to date (useAutoRefresh below).
   useEffect(() => {
     loadCards(); loadMentions(); loadAsks().catch(() => {})
-    // Pick up claims from other leaders when the app comes back to the foreground
-    function onVisible() { if (document.visibilityState === 'visible') { loadCards(); loadMentions(); loadAsks().catch(() => {}) } }
-    document.addEventListener('visibilitychange', onVisible)
-    return () => document.removeEventListener('visibilitychange', onVisible)
   }, [loadCards, loadMentions, loadAsks])
 
   // extra: { leaderId } for an admin's 'assign'
@@ -214,22 +215,25 @@ function AuthenticatedApp({ user, onUserChange, onLogout }) {
     handleCardAction(card, 'claim').catch(err => alert(err.message))
   }
 
-  // Drag-down-to-refresh: re-pull cards and people without the loading screen
-  // report(0–1) drives the pull-to-refresh progress bar as each request finishes.
-  const refreshAll = useCallback(async (report = () => {}) => {
-    let done = 0
-    const step = () => report(0.1 + (++done / 2) * 0.9)
-    report(0.1)
-    const results = await Promise.allSettled([
-      loadCards(true).finally(step),
+  // Re-pull cards, people, mentions and requests to serve in the background,
+  // swapping in only what changed, so the screen never reloads or jumps.
+  // Automatic refreshes use the server's short cache (20–60 s, shared by all
+  // leaders, so open phones don't hammer Planning Center); a tap on the
+  // "Updated …" line asks for fresh data.
+  const [updatedAt, setUpdatedAt] = useState(null)
+  const refreshAll = useCallback(async (fresh = false) => {
+    const q = fresh ? '?fresh=1' : ''
+    const [cardsR, , , peopleR] = await Promise.allSettled([
+      loadCards(fresh, true),
       loadMentions(),
-      loadAsks(true).catch(() => {}),
-      fetch('/api/people?fresh=1').then(r => r.ok ? r.json() : Promise.reject(new Error('people')))
-        .then(data => { if (Array.isArray(data)) setPeople(data) })
-        .finally(step),
+      loadAsks(fresh).catch(() => {}),
+      fetch('/api/people' + q).then(r => r.ok ? r.json() : Promise.reject(new Error('people')))
+        .then(data => { if (Array.isArray(data)) setPeople(prev => keepSame(prev, data)) }),
     ])
-    if (results.some(r => r.status === 'rejected')) throw new Error("Couldn't refresh")
+    if (cardsR.status === 'rejected' || peopleR.status === 'rejected') throw new Error("Couldn't refresh")
+    setUpdatedAt(Date.now())
   }, [loadCards, loadMentions, loadAsks])
+  const refreshNow = useCallback(() => refreshAll(true), [refreshAll])
 
   const [loadProgress, setLoadProgress] = useState(30)
   const [loadLabel, setLoadLabel]       = useState('Loading people…')
@@ -242,6 +246,7 @@ function AuthenticatedApp({ user, onUserChange, onLogout }) {
       .then(r => r.ok ? r.json() : Promise.reject())
       .then(data => {
         setPeople(data)
+        setUpdatedAt(Date.now())
         setLoadProgress(100)
         setTimeout(() => setLoading(false), 300)
       })
@@ -328,15 +333,16 @@ function AuthenticatedApp({ user, onUserChange, onLogout }) {
   })
 
 
-  // Quick search: pull down past refresh on Home or People, or ⌘K / Ctrl+K / "/".
+  // Quick search: pull down on Home, People or Services, or ⌘K / Ctrl+K / "/".
   const quickSearchRef = useRef(null)
+  const [searching, setSearching] = useState(false)
   const openQuickSearch = useCallback(() => {
     quickSearchRef.current?.open()
     tourSignal.current?.('search')
   }, [])
 
   // Gestures tour (Profile → Gestures tour): runs over the real Home page.
-  // Pulls tell it they happened through tourSignal; swipes show up as tab changes.
+  // A pull to search tells it through tourSignal; swipes show up as tab changes.
   const [touring, setTouring] = useState(false)
   const tourSignal = useRef(null)
   const endTour = useCallback(() => setTouring(false), [])
@@ -345,10 +351,6 @@ function AuthenticatedApp({ user, onUserChange, onLogout }) {
     setTab('home')
     setTouring(true)
   }
-  const pullRefresh = useCallback(report => {
-    tourSignal.current?.('refresh')
-    return refreshAll(report)
-  }, [refreshAll])
   useEffect(() => {
     function onKey(e) {
       const typing = e.target.closest?.('input, textarea, select, [contenteditable="true"]')
@@ -473,6 +475,13 @@ function AuthenticatedApp({ user, onUserChange, onLogout }) {
     onLogout()
   }
 
+  // Keep everything up to date by itself: on opening or coming back to the app,
+  // on switching tabs, and every minute or so. It holds off while a sheet is
+  // open (a person on a phone, a Profile sheet, quick search) and catches up
+  // when it closes.
+  const sheetOpen = (isPhone && !!selectedId) || helpOpen || teamOpen || crewsOpen || notifsOpen || attOpen || searching
+  useAutoRefresh({ refresh: refreshAll, updatedAt, paused: loading || sheetOpen, kick: tab })
+
   if (loading) return <LoadingScreen label={loadLabel} progress={loadProgress} />
 
   const detailProps = person => ({
@@ -505,7 +514,8 @@ function AuthenticatedApp({ user, onUserChange, onLogout }) {
             cardsLoading={cardsLoading}
             cardsError={cardsError}
             onRefresh={() => loadCards(true)}
-            onPullRefresh={pullRefresh}
+            updatedAt={updatedAt}
+            onRefreshNow={refreshNow}
             onPullSearch={openQuickSearch}
             onClaim={user.viewOnly ? null : claimFromList}
             busyCard={busyCard}
@@ -532,7 +542,8 @@ function AuthenticatedApp({ user, onUserChange, onLogout }) {
             selectedId={selectedId}
             onSelect={setSelectedId}
             currentUser={currentUser}
-            onPullRefresh={pullRefresh}
+            updatedAt={updatedAt}
+            onRefreshNow={refreshNow}
             onPullSearch={openQuickSearch}
           />
         </div>
@@ -572,7 +583,7 @@ function AuthenticatedApp({ user, onUserChange, onLogout }) {
       </div>
       {touring && <GestureTour tab={tab} signal={tourSignal} onEnd={endTour} />}
       <QuickSearch ref={quickSearchRef} people={allPeople} cardsByPerson={cardsByPerson}
-        currentUser={currentUser} onSelect={setSelectedId} />
+        currentUser={currentUser} onSelect={setSelectedId} onOpenChange={setSearching} />
       {isPhone && (
         <Sheet open={!!selectedPerson} tall onClose={() => setSelectedId(null)}>
           <DetailPanel variant="sheet" {...detailProps(sheetPerson)} />

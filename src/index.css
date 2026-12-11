@@ -1047,7 +1047,7 @@ a.detail-email:hover { color: var(--primary); text-decoration: underline; }
   font-weight: var(--fw-semibold); letter-spacing: .02em;
 }
 
-/* ── Drag down to refresh ── */
+/* ── Pull down to search ── */
 .ptr {
   flex-shrink: 0; overflow: hidden; display: flex; align-items: center; justify-content: center;
   color: var(--muted); transition: height .25s cubic-bezier(.2,.8,.3,1);
@@ -1055,12 +1055,22 @@ a.detail-email:hover { color: var(--primary); text-decoration: underline; }
 .ptr-inner { display: flex; flex-direction: column; align-items: center; gap: 8px; width: 160px; }
 .ptr-row { display: flex; align-items: center; gap: 6px; font-size: var(--fs-footnote); font-weight: var(--fw-semibold); white-space: nowrap; }
 .ptr-ready { color: var(--primary); }
-.ptr-bar { width: 100%; height: 4px; border-radius: 2px; background: var(--primary-light); overflow: hidden; }
-.ptr-bar-fill { height: 100%; border-radius: 2px; background: var(--primary); transition: width .35s ease-out; }
-.ptr-hint { font-size: var(--fs-caption); color: var(--muted); font-weight: var(--fw-regular); }
-.ptr-search .ptr-row { color: var(--primary); }
 
-/* ── Quick search (pull past refresh, or ⌘K) ── */
+/* ── "Updated 2 min ago" at the top of a page (tap to refresh now) ── */
+.updated-line {
+  display: inline-flex; align-items: center; gap: 4px; margin-top: 4px; padding: 2px 0;
+  background: none; border: 0; color: var(--muted); font: inherit;
+  font-size: var(--fs-caption); cursor: pointer; -webkit-tap-highlight-color: transparent;
+}
+.section-head .updated-line, .page-head .updated-line { display: flex; }
+.updated-line:active { opacity: .6; }
+.updated-line.busy svg { animation: updated-spin .8s linear infinite; }
+.updated-line.error { color: var(--danger); }
+.people-head .updated-line.head-end { margin: 0 0 0 auto; }
+@keyframes updated-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .updated-line.busy svg { animation: none; } }
+
+/* ── Quick search (pull down, or ⌘K) ── */
 .qs-layer { position: fixed; inset: 0; z-index: 400; pointer-events: none; opacity: 0; transition: opacity .2s ease; }
 .qs-layer.shown { pointer-events: auto; opacity: 1; }
 .qs-backdrop { position: absolute; inset: 0; background: rgba(15,18,25,.32); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); }
@@ -1215,11 +1225,9 @@ a.detail-email:hover { color: var(--primary); text-decoration: underline; }
 .tour-swipe-left  { animation-name: tour-swipe-left; }
 .tour-swipe-right { animation-name: tour-swipe-right; }
 .tour-pull        { animation-name: tour-pull; }
-.tour-pull-far    { animation-name: tour-pull-far; animation-duration: 2.2s; }
 @keyframes tour-swipe-left  { 0% { opacity: 0; transform: translateX(70px); } 15% { opacity: 1; transform: translateX(70px); } 70% { opacity: 1; transform: translateX(-70px); } 100% { opacity: 0; transform: translateX(-70px); } }
 @keyframes tour-swipe-right { 0% { opacity: 0; transform: translateX(-70px); } 15% { opacity: 1; transform: translateX(-70px); } 70% { opacity: 1; transform: translateX(70px); } 100% { opacity: 0; transform: translateX(70px); } }
 @keyframes tour-pull        { 0% { opacity: 0; transform: translateY(0); } 15% { opacity: 1; transform: translateY(0); } 70% { opacity: 1; transform: translateY(70px); } 100% { opacity: 0; transform: translateY(70px); } }
-@keyframes tour-pull-far    { 0% { opacity: 0; transform: translateY(0); } 12% { opacity: 1; transform: translateY(0); } 75% { opacity: 1; transform: translateY(130px); } 100% { opacity: 0; transform: translateY(130px); } }
 @media (prefers-reduced-motion: reduce) {
   .tour-finger { animation: none; }
   .tour-card { animation: none; }

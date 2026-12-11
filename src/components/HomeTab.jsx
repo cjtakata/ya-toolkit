@@ -1,4 +1,5 @@
-import usePullToRefresh from './usePullToRefresh.jsx'
+import usePullToSearch from './usePullToSearch.jsx'
+import UpdatedLine from './UpdatedLine.jsx'
 import { useMemo, useState } from 'react'
 import { UserRoundSearch, Hand, Clock, MessageCircleHeart, PartyPopper, RefreshCw, AtSign, AlarmClock, MessageSquareText, CheckCheck, CalendarCheck } from 'lucide-react'
 import CardRow from './CardRow.jsx'
@@ -27,10 +28,10 @@ const byNewest = key => (a, b) => (b[key] || '').localeCompare(a[key] || '')
 //   Who filled out a card → who claimed them → have they been texted?
 export default function HomeTab({
   greetName, cards, cardsError, cardsLoading, onRefresh, myCrew = 'all', currentUser,
-  selectedId, onSelect, onSeeAll, onClaim, busyCard, onPullRefresh, onPullSearch, unread = [],
+  selectedId, onSelect, onSeeAll, onClaim, busyCard, updatedAt, onRefreshNow, onPullSearch, unread = [],
   asks = [], onOpenAsk,
 }) {
-  const ptr = usePullToRefresh(onPullRefresh, onPullSearch)
+  const ptr = usePullToSearch(onPullSearch)
   const [showAllDone, setShowAllDone] = useState(false)
   const [showAllNeeds, setShowAllNeeds] = useState(false)
 
@@ -70,6 +71,7 @@ export default function HomeTab({
       <div className="home-inner">
         <header className="section-head">
           <h1 className="section-title">{greeting()}, {greetName || first}</h1>
+          <UpdatedLine at={updatedAt} onRefresh={onRefreshNow} />
         </header>
 
         <InstallBanner />
