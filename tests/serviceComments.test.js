@@ -12,7 +12,7 @@ import {
 } from '../api/_lib/serviceComments.js'
 import { __setStore, __resetServiceIndex, unreadMentions, markPlanRead, serviceUnread, SERVICE_INDEX_PATH } from '../api/_lib/push.js'
 import { needsYou } from '../src/components/needsYou.js'
-import { commentTargets, commentMentions, threadsOf, itemCounts } from '../src/components/serviceComments.js'
+import { commentTargets, commentMentions, threadsOf } from '../src/components/serviceComments.js'
 
 function memoryStore() {
   const m = new Map()
@@ -222,7 +222,7 @@ test('mention list: teams on the service, then people on it and leaders, A to Z,
   assert.deepEqual(commentMentions('@Band and @Ana Ruiz', picked), [{ type: 'team', teamId: '20' }, { type: 'person', id: '3' }])
 })
 
-test('threads newest first with replies oldest first; counts per item include replies', () => {
+test('threads newest first with replies oldest first', () => {
   const c = [
     { id: 'a', createdAt: '2026-12-12T01:00:00Z', itemId: '7' },
     { id: 'b', createdAt: '2026-12-12T02:00:00Z' },
@@ -233,5 +233,4 @@ test('threads newest first with replies oldest first; counts per item include re
   assert.deepEqual(t.map(x => x.id), ['b', 'a'])
   assert.deepEqual(t[1].replies.map(x => x.id), ['r1', 'r2'])
   assert.deepEqual(threadsOf(c, '7').map(x => x.id), ['a'])
-  assert.deepEqual(itemCounts(c), { 7: 3 })
 })

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { ChevronLeft, ChevronRight, RefreshCw, CalendarX, Plus, MessageCircle } from 'lucide-react'
+import { ChevronLeft, ChevronRight, RefreshCw, CalendarX, Plus } from 'lucide-react'
 import usePullToSearch from './usePullToSearch.jsx'
 import useAutoRefresh from './useAutoRefresh.js'
 import UpdatedLine from './UpdatedLine.jsx'
@@ -10,7 +10,7 @@ import ItemSheet from './ServiceItemSheet.jsx'
 import useDragOrder from './useDragOrder.js'
 import SpotSheet from './ServiceSpotSheet.jsx'
 import CommentsView from './ServiceComments.jsx'
-import { commentTargets, itemCounts } from './serviceComments.js'
+import { commentTargets } from './serviceComments.js'
 import { weekdayOf, monthOf, dayOf, dateTitle, timeOf, shortTime, minutes, listOf } from './servicesFormat.js'
 
 // Services tab (from Planning Center Services):
@@ -25,8 +25,7 @@ import { weekdayOf, monthOf, dayOf, dateTitle, timeOf, shortTime, minutes, listO
 //   their team; Services schedulers get Add on each one, which opens a sheet
 //   to pick someone and ask them (ServiceSpotSheet.jsx), with Undo.
 //   A third tab, Comments (ServiceComments.jsx), holds the leaders' and
-//   team's comments on the service, kept in the Toolkit only. Items with
-//   comments show a count in the order, and their sheet lists them.
+//   team's comments on the service in one feed, kept in the Toolkit only.
 // Data: /api/meta?services=1 (or =past) and /api/meta?plan=<id> (api/_lib/services.js);
 // comments from /api/notes?plan=<id> (api/_lib/serviceComments.js).
 // Both keep themselves up to date while shown (useAutoRefresh.js): quietly,
@@ -256,7 +255,6 @@ function ServicePage({ id, active, summary, view, onView, onBack, onOpenPerson, 
     catch { swap({ likedByMe: c.likedByMe, likes: c.likes }) }
   }
   const targets = useMemo(() => commentTargets(plan, leaders, { viewOnly }), [plan, leaders, viewOnly])
-  const counts = useMemo(() => itemCounts(comments || []), [comments])
 
   // Opening the Comments tab reads this service's mentions, replies and new comments.
   const unreadHere = (unread || []).filter(u => u.type === 'service-comment' && String(u.planId) === String(id))
@@ -419,7 +417,7 @@ function ServicePage({ id, active, summary, view, onView, onBack, onOpenPerson, 
         <div className="service-content">
           {view === 'comments' ? (
             <CommentsView comments={comments} error={commentsErr} onRetry={() => loadComments().catch(() => {})}
-              targets={targets} items={items.map(it => ({ id: it.id, title: it.title }))}
+              targets={targets}
               currentUser={currentUser} currentUserId={currentUserId}
               onPost={postComment} onEdit={editComment} onDelete={deleteComment} onLike={likeComment}
               onOpenItem={itemId => { if (items.some(it => it.id === itemId)) setItemId(itemId) }} />
@@ -433,7 +431,7 @@ function ServicePage({ id, active, summary, view, onView, onBack, onOpenPerson, 
           ) : view === 'team' ? (
             <TeamView plan={plan} onOpenPerson={onOpenPerson} currentUserId={currentUserId} onAddToSpot={setSpot} />
           ) : (
-            <OrderView plan={plan} onOpenItem={setItemId} onReorder={reorder} commentCounts={counts}
+            <OrderView plan={plan} onOpenItem={setItemId} onReorder={reorder}
               onAdd={() => { const last = items[items.length - 1]; setAdding({ afterId: last?.id || null, afterTitle: last?.title || '' }) }} />
           )}
         </div>
@@ -442,8 +440,7 @@ function ServicePage({ id, active, summary, view, onView, onBack, onOpenPerson, 
         onClose={closeSheet} onSave={saveItem} onSaved={onSaved}
         onDelete={deleteItem} onDeleted={onDeleted}
         onAddBelow={it => { setItemId(null); setAdding({ afterId: it.id, afterTitle: it.title }) }}
-        comments={comments || []} commentTargets={targets} currentUser={currentUser} currentUserId={currentUserId}
-        onPostComment={postComment} onEditComment={editComment} onDeleteComment={deleteComment} onLikeComment={likeComment} />
+ />
       <SpotSheet spot={spot} plan={plan} onClose={() => setSpot(null)} onScheduled={onScheduled} />
       {undo && (
         <div className="service-toast" role="status">
@@ -501,7 +498,7 @@ function AskCard({ ask, onAnswer }) {
   )
 }
 
-function OrderView({ plan, onOpenItem, onAdd, onReorder, commentCounts = {} }) {
+function OrderView({ plan, onOpenItem, onAdd, onReorder }) {
   const editing = !!(plan.canEdit && plan.canViewOrder)
   const order = (plan.order || []).map(o => o.id)
   const canMove = editing && !!onReorder && (plan.order || []).filter(o => o.type !== 'header').length > 1
@@ -525,14 +522,14 @@ function OrderView({ plan, onOpenItem, onAdd, onReorder, commentCounts = {} }) {
           <h2>{sec.title || 'Order'}{first ? ` · ${timeOf(first.at)}` : ''}</h2>
         </div>
         <div className="home-list">
-          {sec.items.map(it => <OrderItem key={it.id} it={it} timed={timed} movable={canMove} comments={commentCounts[it.id] || 0} onOpen={() => onOpenItem(it.id)} />)}
+          {sec.items.map(it => <OrderItem key={it.id} it={it} timed={timed} movable={canMove} onOpen={() => onOpenItem(it.id)} />)}
         </div>
       </section>
     )
   })}{add}</div>
 }
 
-function OrderItem({ it, timed, movable, comments = 0, onOpen }) {
+function OrderItem({ it, timed, movable, onOpen }) {
   const song = it.type === 'song'
   const detail = song ? [it.key && `Key of ${it.key}`, it.arrangement].filter(Boolean).join(' · ') : ''
   const len = minutes(it.length)
@@ -545,12 +542,7 @@ function OrderItem({ it, timed, movable, comments = 0, onOpen }) {
         {detail && <span className="order-detail">{detail}</span>}
         {it.note && <span className="order-note">{it.note}</span>}
       </span>
-      {(len || comments > 0) && (
-        <span className="order-side">
-          {len && <span className="order-len">{len}</span>}
-          {comments > 0 && <span className="order-comments" aria-label={`${comments} ${comments === 1 ? 'comment' : 'comments'}`}><MessageCircle size={12} strokeWidth={2.4} />{comments}</span>}
-        </span>
-      )}
+      {len && <span className="order-len">{len}</span>}
     </button>
   )
 }

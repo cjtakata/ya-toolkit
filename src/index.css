@@ -1762,24 +1762,10 @@ button.spot-person:active { background: var(--bg); }
   background: var(--bg); color: var(--muted); font-size: var(--fs-caption); font-weight: var(--fw-bold); line-height: 18px;
 }
 .range-tab .tab-count-new { background: var(--primary); color: #fff; }
-.order-side { flex-shrink: 0; display: flex; flex-direction: column; align-items: flex-end; gap: 4px; padding-top: 2px; }
-.order-side .order-len { padding-top: 0; }
-.order-comments {
-  display: inline-flex; align-items: center; gap: 3px; padding: 1px 7px; border-radius: var(--r-pill);
-  background: var(--primary-light); color: var(--primary-ink); font-size: var(--fs-caption); font-weight: var(--fw-bold);
-}
 .svc-compose { margin-bottom: 18px; }
 .svc-compose .note-compose { margin-bottom: 0; }
 .svc-compose .note-compose-input, .svc-edit .note-compose-input { font-size: var(--fs-body); }  /* 16px stops iOS zoom-on-focus */
 .svc-compose .note-compose-btn { font-size: var(--fs-footnote); padding: 6px 12px; }
-.svc-about {
-  display: flex; align-items: center; gap: 8px; margin: 0 0 8px 4px;
-  font-size: var(--fs-footnote); color: var(--muted);
-}
-.svc-about select {
-  flex: 1; min-width: 0; max-width: 100%; padding: 6px 8px; border: 1px solid var(--border); border-radius: var(--r-sm);
-  background: var(--surface); color: var(--text); font: inherit; font-size: var(--fs-body);
-}
 .svc-compose-cancel {
   margin: 6px 0 0 4px; border: 0; background: none; padding: 0; font: inherit;
   font-size: var(--fs-footnote); font-weight: var(--fw-semibold); color: var(--muted); cursor: pointer;
@@ -1816,4 +1802,3 @@ button.spot-person:active { background: var(--bg); }
 .svc-reply-box { margin: 10px 0 0 38px; }
 .svc-reply-box .svc-compose { margin-bottom: 0; }
 .svc-comments-foot { margin: 18px 4px 0; font-size: var(--fs-caption); color: var(--muted); text-align: center; }
-.item-comments .svc-thread:first-of-type { padding-top: 4px; }
