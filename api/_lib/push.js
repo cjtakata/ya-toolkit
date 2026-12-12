@@ -9,7 +9,7 @@
 //   VAPID_PUBLIC_KEY / VAPID_PRIVATE_KEY  the app's own push key pair
 //   BLOB_READ_WRITE_TOKEN                 set by connecting the Blob store
 import * as webpush from 'web-push'
-import { put, get, list } from '@vercel/blob'
+import { put, get, list, del } from '@vercel/blob'
 import { listCards } from './cards.js'
 import { peopleById } from './person.js'
 import { openAsks } from './services.js'
@@ -44,6 +44,9 @@ const blobStore = {
     } while (cursor)
     return out
   },
+  async del(paths) {
+    for (let i = 0; i < paths.length; i += 500) await del(paths.slice(i, i + 500))
+  },
 }
 const store = () => _store || blobStore
 export const storeReady = () => !!(_store || process.env.BLOB_READ_WRITE_TOKEN)
@@ -51,6 +54,7 @@ export const storeReady = () => !!(_store || process.env.BLOB_READ_WRITE_TOKEN)
 export const kvRead  = path => store().read(path).catch(() => null)
 export const kvWrite = (path, obj) => store().write(path, obj)
 export const kvList  = prefix => (store().list ? store().list(prefix) : Promise.resolve([]))
+export const kvDelete = paths => (paths.length && store().del ? store().del(paths) : Promise.resolve())
 
 // First caller for a key gets true, later ones false (e.g. "this card's
 // leaders were already told"). Without storage it can't remember: true.
@@ -208,9 +212,12 @@ async function readUnread(pcoId) {
   if (!storeReady()) return []
   return (await kvRead(unreadPath(pcoId)))?.unread || []
 }
-// Everything unread for this leader (mentions and recent crew notes).
+// Everything unread for this leader: mentions, recent crew notes, and
+// service comments (mentions/replies, plus new comments on services they're
+// on; see "Service comments" below).
 export async function unreadMentions(pcoId, now = Date.now()) {
-  return (await readUnread(pcoId)).filter(e => fresh(e, now))
+  const [stored, services] = await Promise.all([readUnread(pcoId), serviceUnread(pcoId, now).catch(() => [])])
+  return [...stored.filter(e => fresh(e, now)), ...services]
 }
 // Keeps up to MAX_UNREAD entries, at most MAX_COMMENTS of them crew notes.
 function capped(list) {
@@ -239,11 +246,88 @@ export async function addUnreadComment(pcoIds, entry, now = Date.now()) {
   }))
 }
 // Opening a guest marks every mention and crew note about them as read. → what's left
-export async function markMentionsRead(pcoId, personId) {
+export async function markMentionsRead(pcoId, personId, now = Date.now()) {
   const list = await readUnread(pcoId)
   const left = list.filter(m => String(m.personId) !== String(personId))
   if (left.length !== list.length) await kvWrite(unreadPath(pcoId), { unread: left })
-  return left.filter(e => fresh(e, Date.now()))
+  return left.filter(e => fresh(e, now))
+}
+
+// ── Service comments (the Comments tab on a service) ───────────────────
+// Everything lives under one private Blob prefix, and every record carries a
+// type, so all of it can be found and deleted at once (see
+// purgeServiceComments in serviceComments.js and docs/service-comments.md):
+//   service-comments/plans/<planId>.json  { type: 'service-comments', planId, comments: [...] }
+//                                          each comment { type: 'service-comment', ... }
+//   service-comments/index.json           { type: 'service-comments-index', plans: { <planId>:
+//                                          { service, startsAt, recent: [{ id, at, authorId,
+//                                          author, quote, audience: [pcoId] }] } } }
+//   service-comments/seen/<pcoId>.json    { type: 'service-comments-seen', plans: { <planId>: iso } }
+// A mention or a reply is a stored unread entry in mentions/<pcoId>.json:
+//   { kind: 'svc-mention', type: 'service-comment', noteId: 'svc-<id>', planId, commentId,
+//     service, author, quote, at, reply?, via? }
+// "New comments" on a service you're on are worked out from the index and
+// your seen file (one row per service), never stored per person. Both kinds
+// clear when you open that service's Comments tab (markPlanRead).
+export const SERVICE_COMMENT_TYPE = 'service-comment'
+export const SERVICE_COMMENTS_PREFIX = 'service-comments/'
+export const SERVICE_INDEX_PATH = `${SERVICE_COMMENTS_PREFIX}index.json`
+const seenPath = pcoId => `${SERVICE_COMMENTS_PREFIX}seen/${pcoId}.json`
+const INDEX_MS = 20_000
+let _index = null   // { at, data }
+export async function readServiceIndex(fresh = false) {
+  if (!storeReady()) return { plans: {} }
+  if (!fresh && _index && Date.now() - _index.at < INDEX_MS) return _index.data
+  const data = (await kvRead(SERVICE_INDEX_PATH)) || { type: 'service-comments-index', plans: {} }
+  _index = { at: Date.now(), data }
+  return data
+}
+export async function writeServiceIndex(data) {
+  await kvWrite(SERVICE_INDEX_PATH, { ...data, type: 'service-comments-index' })
+  _index = { at: Date.now(), data }
+}
+export function __resetServiceIndex() { _index = null }
+
+// New comments on services this person is on (in a comment's audience),
+// since they last opened that service's Comments tab. → one entry per service
+export async function serviceUnread(pcoId, now = Date.now()) {
+  if (!storeReady()) return []
+  const id = String(pcoId)
+  const plans = Object.entries((await readServiceIndex()).plans || {})
+  const mine = plans.filter(([, p]) => (p.recent || []).some(r => (r.audience || []).includes(id)))
+  if (!mine.length) return []
+  const seen = (await kvRead(seenPath(id)))?.plans || {}
+  const out = []
+  for (const [planId, p] of mine) {
+    const since = Date.parse(seen[planId] || 0)
+    const news = (p.recent || []).filter(r => (r.audience || []).includes(id) && r.authorId !== id
+      && Date.parse(r.at) > since && now - Date.parse(r.at) < COMMENT_DAYS * 86_400_000)
+      .sort((a, b) => (b.at || '').localeCompare(a.at || ''))
+    if (!news.length) continue
+    out.push({
+      kind: 'svc-comment', type: SERVICE_COMMENT_TYPE, noteId: `svc-new-${planId}`, planId: String(planId),
+      service: p.service || '', author: news[0].author, quote: news[0].quote, at: news[0].at, count: news.length,
+    })
+  }
+  return out
+}
+
+// Opened a service's Comments tab: its mentions, replies and new comments
+// are read. → what's still unread
+export async function markPlanRead(pcoId, planId, now = Date.now()) {
+  if (!storeReady()) return []
+  const id = String(pcoId), plan = String(planId)
+  const list = await readUnread(id)
+  const left = list.filter(e => !(e.type === SERVICE_COMMENT_TYPE && String(e.planId) === plan))
+  if (left.length !== list.length) await kvWrite(unreadPath(id), { unread: left })
+  const index = await readServiceIndex()
+  if ((index.plans?.[plan]?.recent || []).some(r => (r.audience || []).includes(id))) {
+    const seen = (await kvRead(seenPath(id))) || { plans: {} }
+    seen.plans = Object.fromEntries(Object.entries({ ...(seen.plans || {}), [plan]: new Date(now).toISOString() })
+      .filter(([, at]) => now - Date.parse(at) < 60 * 86_400_000))   // drop very old services
+    await kvWrite(seenPath(id), { type: 'service-comments-seen', plans: seen.plans })
+  }
+  return unreadMentions(id, now)
 }
 
 // ── Notification log ────────────────────────────────────────────────────

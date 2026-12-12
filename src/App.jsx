@@ -98,10 +98,10 @@ function parseHashTab() {
   if (m) return m[1]
   return parseHashService() ? 'services' : null
 }
-// #/services/<planId> or #/services/<planId>/team → { id, view }
+// #/services/<planId>, …/team or …/comments → { id, view }
 function parseHashService() {
-  const m = window.location.hash.match(/^#\/services\/(\d+)(\/team)?$/)
-  return m ? { id: m[1], view: m[2] ? 'team' : 'order' } : null
+  const m = window.location.hash.match(/^#\/services\/(\d+)(?:\/(team|comments))?$/)
+  return m ? { id: m[1], view: m[2] || 'order' } : null
 }
 
 // Filter links like /people?card=waiting&crew=college open the Search tab pre-filtered.
@@ -275,7 +275,7 @@ function AuthenticatedApp({ user, onUserChange, onLogout }) {
   const pushedService = useRef(parseHashService()?.id || null)   // the service page that has its own entry
   const closeService = useCallback(() => setService(null), [])
   useEffect(() => {
-    const tabHash = tab === 'services' && service ? `#/services/${service.id}${service.view === 'team' ? '/team' : ''}` : `#/${tab}`
+    const tabHash = tab === 'services' && service ? `#/services/${service.id}${service.view === 'order' ? '' : `/${service.view}`}` : `#/${tab}`
     const newHash = selectedId ? `#/person/${selectedId}` : helpOpen ? '#/help' : teamOpen ? '#/team' : crewsOpen ? '#/crews' : notifsOpen ? '#/notifs' : attOpen ? '#/attendance' : tabHash
     if (!service) pushedService.current = null
     if (window.location.hash === newHash && !window.location.search) return
@@ -311,6 +311,14 @@ function AuthenticatedApp({ user, onUserChange, onLogout }) {
   function openAsk(planId) {
     setSelectedId(null)
     setService({ id: String(planId), view: 'team' })
+    setTab('services')
+  }
+
+  // A service comment on Home (a mention, a reply, or new comments) opens
+  // that service's Comments tab.
+  function openComments(planId) {
+    setSelectedId(null)
+    setService({ id: String(planId), view: 'comments' })
     setTab('services')
   }
 
@@ -527,6 +535,7 @@ function AuthenticatedApp({ user, onUserChange, onLogout }) {
             unread={mentions}
             asks={asks}
             onOpenAsk={openAsk}
+            onOpenComments={openComments}
           />
         </div>
         {/* Search stays mounted so filters survive switching tabs */}
@@ -559,6 +568,11 @@ function AuthenticatedApp({ user, onUserChange, onLogout }) {
             onOpenPerson={openServicePerson}
             onPullSearch={openQuickSearch}
             currentUserId={user.id}
+            currentUser={currentUser}
+            viewOnly={!!user.viewOnly}
+            leaders={leaders}
+            unread={mentions}
+            onCommentsRead={left => setMentions(prev => keepSame(prev, Array.isArray(left) ? left : prev))}
           />
         </div>
         <div {...tabViewProps('profile')}>

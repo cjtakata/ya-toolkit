@@ -115,7 +115,7 @@ test('notes on one guest fold into one entry with a count; opening the guest cle
   assert.equal(k.count, 2)
   assert.equal(k.quote, 'second')
   assert.equal(k.kind, 'comment')
-  list = await markMentionsRead('1', '50')
+  list = await markMentionsRead('1', '50', NOW)
   assert.deepEqual(list.map(e => e.personId), ['51'])
 })
 
