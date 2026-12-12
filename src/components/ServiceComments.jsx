@@ -5,9 +5,9 @@ import { activeQuery, matchTargets, splitMentions } from './mentions.js'
 import { commentMentions, threadsOf, likersLine } from './serviceComments.js'
 import { timeAgo } from './cardMeta.js'
 
-// Comments on a service: the Comments tab on its page, and the comments
-// about one order item in that item's sheet (ServiceItemSheet.jsx).
-//   A comment is about the whole service or one item ("About" picker).
+// Comments on a service: the Comments tab on its page, one feed for the
+// whole service. New comments are about the service as a whole; older ones
+// left on one order item still show here, labeled "About <item>".
 //   @mention a team on this service, anyone on it, or any leader (the list
 //   comes from serviceComments.js commentTargets). They get a push and a row
 //   on Home; everyone else on the service sees "New comments" on Home.
@@ -23,14 +23,12 @@ function authorColor(name = 'Leader') {
 const listJoin = xs => (xs.length <= 1 ? (xs[0] || '') : `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}`)
 
 // The box to write a comment or a reply, with @mentions.
-//   items: order items for the "About" picker (left out: no picker)
-//   itemId: a fixed item (the item sheet), or null for the whole service
-export function CommentComposer({ targets = [], items = null, itemId = null, itemTitle = '', placeholder = 'Add a comment…', autoFocus = false, onPost, onCancel }) {
+//   itemId: a reply keeps the item of the comment it answers; null otherwise
+export function CommentComposer({ targets = [], itemId = null, itemTitle = '', placeholder = 'Add a comment…', autoFocus = false, onPost, onCancel }) {
   const [text, setText] = useState('')
   const [picked, setPicked] = useState([])
   const [mq, setMq] = useState(null)
   const [mIndex, setMIndex] = useState(0)
-  const [about, setAbout] = useState('')
   const [posting, setPosting] = useState(false)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
@@ -68,14 +66,12 @@ export function CommentComposer({ targets = [], items = null, itemId = null, ite
     const body = text.trim()
     if (!body || posting) return
     setPosting(true); setError('')
-    const chosen = items ? (items.find(i => i.id === about) || null) : null
     try {
       const r = await onPost({
         body, mentions: commentMentions(body, picked),
-        itemId: items ? (chosen?.id || null) : itemId,
-        itemTitle: items ? (chosen?.title || '') : itemTitle,
+        itemId, itemTitle,
       })
-      setText(''); setPicked([]); setMq(null); setAbout('')
+      setText(''); setPicked([]); setMq(null)
       const who = [...(r?.notified?.people || []), ...(r?.notified?.teams || [])]
       if (r?.notified?.replied && !who.includes(r.notified.replied)) who.push(r.notified.replied)
       if (who.length) {
@@ -92,15 +88,6 @@ export function CommentComposer({ targets = [], items = null, itemId = null, ite
 
   return (
     <div className="svc-compose">
-      {items && items.length > 0 && (
-        <label className="svc-about">
-          <span>About</span>
-          <select value={about} onChange={e => setAbout(e.target.value)}>
-            <option value="">The whole service</option>
-            {items.map(i => <option key={i.id} value={i.id}>{i.title || 'Untitled item'}</option>)}
-          </select>
-        </label>
-      )}
       <div className="note-compose">
         <textarea ref={ref} className="note-compose-input" placeholder={placeholder} value={text} maxLength={2000}
           onChange={onChange} onKeyDown={onKeyDown} onBlur={() => setTimeout(() => setMq(null), 150)}
@@ -224,7 +211,7 @@ export function CommentThreads({ comments, itemId = null, showItem = true, targe
 }
 
 // The Comments tab on a service's page.
-export default function CommentsView({ comments, error, onRetry, targets, items, currentUser, currentUserId, onPost, onEdit, onDelete, onLike, onOpenItem }) {
+export default function CommentsView({ comments, error, onRetry, targets, currentUser, currentUserId, onPost, onEdit, onDelete, onLike, onOpenItem }) {
   if (error && !comments) {
     return (
       <div className="home-error">
@@ -235,7 +222,7 @@ export default function CommentsView({ comments, error, onRetry, targets, items,
   }
   return (
     <div className="svc-comments">
-      <CommentComposer targets={targets} items={items} onPost={onPost} />
+      <CommentComposer targets={targets} onPost={onPost} />
       {!comments ? (
         <div className="home-empty home-empty-quiet"><div><span>Loading comments…</span></div></div>
       ) : comments.length === 0 ? (

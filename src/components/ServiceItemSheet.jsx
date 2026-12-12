@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Minus, Plus, Eye, Trash2 } from 'lucide-react'
 import Sheet from './Sheet.jsx'
-import { CommentComposer, CommentThreads } from './ServiceComments.jsx'
 import { timeOf, minutes } from './servicesFormat.js'
 
 // One service order item in a sheet (tapped on a service's Order tab).
@@ -13,15 +12,12 @@ import { timeOf, minutes } from './servicesFormat.js'
 //   an item below this one (the same form, empty) and delete this one, after
 //   a confirm, since Planning Center has no undo for a delete.
 //   A new item (item.isNew) opens straight in the form.
-// Below the details: the comments about this item, and a box to add one
-// (ServiceComments.jsx; they also show on the service's Comments tab).
 // Times aren't typed: they follow the order and lengths, so the form says what
 // moves when a length changes.
 
 const fieldsOf = it => ({ title: it.title || '', length: it.length || 0, note: it.note || '', person: it.person || '' })
 
-export default function ItemSheet({ item, plan, canEdit, onClose, onSave, onSaved, onDelete, onDeleted, onAddBelow,
-  comments = [], commentTargets = [], currentUser, currentUserId, onPostComment, onEditComment, onDeleteComment, onLikeComment }) {
+export default function ItemSheet({ item, plan, canEdit, onClose, onSave, onSaved, onDelete, onDeleted, onAddBelow }) {
   // Keep the last item while the sheet slides down.
   const [shown, setShown] = useState(item)
   useEffect(() => { if (item) setShown(item) }, [item])
@@ -183,15 +179,6 @@ export default function ItemSheet({ item, plan, canEdit, onClose, onSave, onSave
             )
           ) : (
             <p className="item-viewonly"><Eye size={15} />Only Services editors in Planning Center can change the order.</p>
-          )}
-          {!isNew && onPostComment && (
-            <div className="item-comments">
-              <span className="item-label">Comments{(() => { const n = comments.filter(c => String(c.itemId) === String(it.id)).length; return n ? ` · ${n}` : '' })()}</span>
-              <CommentComposer targets={commentTargets} itemId={it.id} itemTitle={it.title} placeholder={`Comment on ${it.title || 'this item'}…`} onPost={onPostComment} />
-              <CommentThreads comments={comments} itemId={it.id} showItem={false} targets={commentTargets}
-                currentUser={currentUser} currentUserId={currentUserId}
-                onPost={onPostComment} onEdit={onEditComment} onDelete={onDeleteComment} onLike={onLikeComment} />
-            </div>
           )}
         </div>
       ) : (

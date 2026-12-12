@@ -53,13 +53,6 @@ export function threadsOf(comments = [], itemId = null) {
     .map(c => ({ ...c, replies: comments.filter(r => r.parentId === c.id).sort((a, b) => (a.createdAt || '').localeCompare(b.createdAt || '')) }))
 }
 
-// How many comments (replies included) are about each order item. → { itemId: n }
-export function itemCounts(comments = []) {
-  const out = {}
-  for (const c of comments) if (c.itemId) out[c.itemId] = (out[c.itemId] || 0) + 1
-  return out
-}
-
 // "Liked by You, Ana and Pat": you first, then first names.
 export function likersLine(likes = [], me = '') {
   const names = [...(likes.includes(me) ? ['You'] : []), ...likes.filter(x => x !== me).map(x => x.split(' ')[0])]

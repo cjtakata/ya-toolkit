@@ -12,10 +12,11 @@ routes in `api/notes.js`.
 
 ## What it does
 
-- A comment is about **the whole service** or **one item** in the order (the
-  "About" picker). Items with comments show a count in the Order list, and an
-  item's sheet lists its comments with a box to add one.
-- **One level of replies.** A reply is about the same item as the comment it
+- **One feed for the whole service.** New comments are about the service as a
+  whole; there is no item picker, no comments in an item's sheet and no
+  comment counts in the Order list. Comments left on one item before this
+  change still show in the feed, labeled "About <item>" (tap opens the item).
+- **One level of replies.** A reply keeps the item label of the comment it
   answers.
 - **Like** any comment. **Edit or delete your own.** Toolkit admins can delete
   any. Deleting a comment deletes its replies.
