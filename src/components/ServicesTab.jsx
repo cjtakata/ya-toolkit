@@ -27,6 +27,9 @@ import { weekdayOf, monthOf, dayOf, dateTitle, timeOf, shortTime, minutes, listO
 // swapping in only what changed, and never while a sheet or Undo is up.
 
 const SLIDE_MS = 340   // matches .services-pane's transition in index.css
+// The Upcoming | Past switch is off for now (Dec 12): the list shows upcoming
+// services only. Set to true to bring Past back; everything behind it is kept.
+const SHOW_PAST = false
 
 async function getJson(url) {
   const r = await fetch(url)
@@ -133,12 +136,14 @@ function ServiceList({ when, onWhen, list, error, onRetry, onOpen, updatedAt, on
           {profileButton}
         </header>
 
-        <div className="range-tabs services-when" role="tablist" aria-label="Which services">
-          {[['upcoming', 'Upcoming'], ['past', 'Past']].map(([k, label]) => (
-            <button key={k} role="tab" aria-selected={when === k} className={`range-tab${when === k ? ' active' : ''}`}
-              onClick={() => onWhen(k)}>{label}</button>
-          ))}
-        </div>
+        {SHOW_PAST && (
+          <div className="range-tabs services-when" role="tablist" aria-label="Which services">
+            {[['upcoming', 'Upcoming'], ['past', 'Past']].map(([k, label]) => (
+              <button key={k} role="tab" aria-selected={when === k} className={`range-tab${when === k ? ' active' : ''}`}
+                onClick={() => onWhen(k)}>{label}</button>
+            ))}
+          </div>
+        )}
 
         {error ? (
           <div className="home-error">
