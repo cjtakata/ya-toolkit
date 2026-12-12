@@ -137,3 +137,15 @@ test(`crew notes drop off after ${COMMENT_DAYS} days; mentions don't`, async () 
   assert.deepEqual(list.map(e => e.noteId), ['m'])
   __setStore(null)
 })
+
+test('requests to serve are rows in Needs you, soonest service first, after mentions', () => {
+  const asks = [
+    { memberId: 'm2', planId: '9', team: 'Band', position: 'Vocals', startsAt: '2099-01-14T03:00:00Z' },
+    { memberId: 'm1', planId: '8', team: 'Service', position: 'Speaker', startsAt: '2099-01-07T03:00:00Z' },
+  ]
+  const unread = [{ kind: 'mention', noteId: 'n1', personId: '5', at: '2099-01-01T00:00:00Z' }]
+  const rows = needsYou({ cards: [], unread, asks, me: 'Connor Takata' })
+  assert.deepEqual(rows.map(r => r.key), ['mention-n1', 'serve-m1', 'serve-m2'])
+  assert.equal(rows[1].planId, '8')
+  assert.equal(rows[1].kind, 'serve')
+})

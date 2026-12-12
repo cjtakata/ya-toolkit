@@ -1,9 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { ChevronLeft, ChevronRight, RefreshCw, CalendarX, Plus, ChevronUp, ChevronDown, ArrowUpDown } from 'lucide-react'
-import usePullToRefresh from './usePullToRefresh.jsx'
+import { ChevronLeft, ChevronRight, RefreshCw, CalendarX, Plus } from 'lucide-react'
+import usePullToSearch from './usePullToSearch.jsx'
+import useAutoRefresh from './useAutoRefresh.js'
+import UpdatedLine from './UpdatedLine.jsx'
+import { keepSame } from './freshness.js'
 import useSwipeBack from './useSwipeBack.js'
 import Avatar from './Avatar.jsx'
 import ItemSheet from './ServiceItemSheet.jsx'
+import useDragOrder from './useDragOrder.js'
+import SpotSheet from './ServiceSpotSheet.jsx'
 import { weekdayOf, monthOf, dayOf, dateTitle, timeOf, shortTime, minutes, listOf } from './servicesFormat.js'
 
 // Services tab (from Planning Center Services):
@@ -11,12 +16,15 @@ import { weekdayOf, monthOf, dayOf, dateTitle, timeOf, shortTime, minutes, listO
 //   Order and Team tabs. Tapping an order item opens it in a sheet; Services
 //   editors can edit its details there (ServiceItemSheet.jsx), with Undo, add
 //   a new item below it or at the end of the order, delete it (after a
-//   confirm, since Planning Center can't bring it back), and move items
-//   ("Move items" on the order, or "Move" in an item's sheet: up/down arrows,
-//   then Save, with Undo). The page replaces the list inside this tab, so the
+//   confirm, since Planning Center can't bring it back), and move one by
+//   pressing and holding it, then dragging it (useDragOrder.js), with Undo. The page replaces the list inside this tab, so the
 //   tab bar stays, and "< Services" goes back. Tapping someone on Team opens
-//   their profile sheet like anywhere else in the app.
+//   their profile sheet like anywhere else in the app. Open spots show inside
+//   their team; Services schedulers get Add on each one, which opens a sheet
+//   to pick someone and ask them (ServiceSpotSheet.jsx), with Undo.
 // Data: /api/meta?services=1 (or =past) and /api/meta?plan=<id> (api/_lib/services.js).
+// Both keep themselves up to date while shown (useAutoRefresh.js): quietly,
+// swapping in only what changed, and never while a sheet or Undo is up.
 
 const SLIDE_MS = 340   // matches .services-pane's transition in index.css
 
@@ -27,18 +35,29 @@ async function getJson(url) {
   return data
 }
 
-export default function ServicesTab({ active, serviceId, view = 'order', onOpenService, onBack, onView, onOpenPerson, onPullSearch, profileButton, currentUserId }) {
+export default function ServicesTab({ active, serviceId, view = 'order', onOpenService, onBack, onView, onOpenPerson, onPullSearch, profileButton, currentUserId, onAnswered }) {
   // Upcoming | Past. Each list loads the first time it's shown, then stays.
   const [when, setWhen]   = useState('upcoming')
   const [lists, setLists] = useState({ upcoming: null, past: null })
   const [errs, setErrs]   = useState({ upcoming: '', past: '' })
-  const loadList = useCallback((which, fresh = false) =>
+  const [listAt, setListAt] = useState({ upcoming: null, past: null })   // when each list last loaded
+  // quiet: a background refresh, which keeps the list on screen if it fails.
+  const loadList = useCallback((which, fresh = false, quiet = false) =>
     getJson(`/api/meta?services=${which === 'past' ? 'past' : '1'}${fresh ? '&fresh=1' : ''}`)
       .then(data => {
-        setLists(prev => ({ ...prev, [which]: Array.isArray(data) ? data : [] }))
-        setErrs(prev => ({ ...prev, [which]: '' }))
+        setLists(prev => {
+          const next = keepSame(prev[which], Array.isArray(data) ? data : [])
+          return next === prev[which] ? prev : { ...prev, [which]: next }
+        })
+        setErrs(prev => (prev[which] ? { ...prev, [which]: '' } : prev))
+        setListAt(prev => ({ ...prev, [which]: Date.now() }))
       })
-      .catch(e => { setErrs(prev => ({ ...prev, [which]: e.message })); throw e }), [])
+      .catch(e => { if (!quiet) setErrs(prev => ({ ...prev, [which]: e.message })); throw e }), [])
+  // The list keeps itself up to date while it's the page you're looking at.
+  useAutoRefresh({
+    refresh: () => loadList(when, false, true), updatedAt: listAt[when],
+    paused: !active || !!serviceId, kick: when,
+  })
   useEffect(() => {
     if ((active || serviceId) && !lists[when] && !errs[when]) loadList(when).catch(() => {})
   }, [active, serviceId, when, lists, errs, loadList])
@@ -82,22 +101,24 @@ export default function ServicesTab({ active, serviceId, view = 'order', onOpenS
       <div ref={listRef} className={`services-pane services-list-pane${pushed ? ' pushed' : ''}`} aria-hidden={pushed || undefined}>
         <ServiceList when={when} onWhen={setWhen} list={lists[when]} error={errs[when]}
           onRetry={() => { setErrs(prev => ({ ...prev, [when]: '' })) }}
-          onOpen={onOpenService} onPullRefresh={() => loadList(when, true)} onPullSearch={onPullSearch}
-          profileButton={profileButton} />
+          onOpen={onOpenService} updatedAt={listAt[when]} onRefreshNow={() => loadList(when, true)}
+          onPullSearch={onPullSearch} profileButton={profileButton} />
       </div>
       {pageId && (
         <div ref={pageRef} data-no-swipe className={`services-pane services-page-pane${pushed && serviceId ? ' in' : ''}`}>
-          <ServicePage key={pageId} id={pageId} summary={summary} view={pageView} onView={onView} onBack={onBack}
+          <ServicePage key={pageId} id={pageId} active={active && serviceId === pageId}
+            summary={summary} view={pageView} onView={onView} onBack={onBack}
             onOpenPerson={onOpenPerson} onPullSearch={onPullSearch} profileButton={profileButton}
-            currentUserId={currentUserId} />
+            currentUserId={currentUserId}
+            onAnswered={() => { onAnswered?.(); loadList('upcoming', true).catch(() => {}) }} />
         </div>
       )}
     </div>
   )
 }
 
-function ServiceList({ when, onWhen, list, error, onRetry, onOpen, onPullRefresh, onPullSearch, profileButton }) {
-  const ptr = usePullToRefresh(onPullRefresh, onPullSearch)
+function ServiceList({ when, onWhen, list, error, onRetry, onOpen, updatedAt, onRefreshNow, onPullSearch, profileButton }) {
+  const ptr = usePullToSearch(onPullSearch)
   const past = when === 'past'
   return (
     <div className="home-scroll" ref={ptr.ref}>
@@ -107,6 +128,7 @@ function ServiceList({ when, onWhen, list, error, onRetry, onOpen, onPullRefresh
           <div>
             <h1 className="section-title">Services</h1>
             <span className="section-sub">{past ? 'The last 10 YA services' : 'Upcoming YA services'}</span>
+            <UpdatedLine at={list && updatedAt} onRefresh={onRefreshNow} />
           </div>
           {profileButton}
         </header>
@@ -156,7 +178,9 @@ function ServiceRow({ s, past, onOpen }) {
         <span className="service-row-sub">{s.title ? `${s.title} · ` : ''}{sub}</span>
       </span>
       {s.me ? (
-        <span className={`service-chip ${s.me.confirmed || past ? 'chip-you' : 'chip-ask'}`}>You{s.me.positions.length ? ` · ${s.me.positions[0]}` : ''}</span>
+        <span className={`service-chip ${s.me.confirmed || past ? 'chip-you' : 'chip-ask'}`}>
+          {!past && s.me.asked?.length ? 'Asked' : 'You'}{s.me.positions.length ? ` · ${s.me.positions[0]}` : ''}
+        </span>
       ) : s.open && !past ? (
         <span className="service-chip chip-ask">{s.open} open</span>
       ) : null}
@@ -165,44 +189,47 @@ function ServiceRow({ s, past, onOpen }) {
   )
 }
 
-function ServicePage({ id, summary, view, onView, onBack, onOpenPerson, onPullSearch, profileButton, currentUserId }) {
+function ServicePage({ id, active, summary, view, onView, onBack, onOpenPerson, onPullSearch, profileButton, currentUserId, onAnswered }) {
   const [plan, setPlan] = useState(null)
   const [error, setError] = useState('')
-  const load = useCallback((fresh = false) =>
+  const [planAt, setPlanAt] = useState(null)
+  // quiet: a background refresh, which keeps the page on screen if it fails.
+  const load = useCallback((fresh = false, quiet = false) =>
     getJson(`/api/meta?plan=${id}${fresh ? '&fresh=1' : ''}`)
-      .then(data => { setPlan(data); setError('') })
-      .catch(e => { setError(e.message); throw e }), [id])
+      .then(data => { setPlan(prev => keepSame(prev, data)); setError(''); setPlanAt(Date.now()) })
+      .catch(e => { if (!quiet) setError(e.message); throw e }), [id])
   useEffect(() => { load().catch(() => {}) }, [load])
-  const ptr = usePullToRefresh(() => load(true), onPullSearch)
+  const ptr = usePullToSearch(onPullSearch)
 
   // The item open in the sheet (or a new one being added), and the last
   // change (for Undo).
   const [itemId, setItemId] = useState(null)
   const [adding, setAdding] = useState(null)   // { afterId, afterTitle } while adding
-  const [undo, setUndo] = useState(null)       // { kind, itemId, title, back, current, busy, error }
+  const [undo, setUndo] = useState(null)       // { kind, itemId, memberId, title, back, current, busy, error }
+  const [spot, setSpot] = useState(null)       // the open spot being filled: { teamId, team, position, open }
   const undoTimer = useRef(null)
   useEffect(() => () => clearTimeout(undoTimer.current), [])
+  // Keep the page up to date while it's on screen, but not while an item or
+  // open spot sheet is up, or Undo is still on offer.
+  useAutoRefresh({
+    refresh: () => load(false, true), updatedAt: planAt,
+    paused: !active || !!itemId || !!adding || !!spot || !!undo, kick: view,
+  })
   const items = plan ? plan.sections.flatMap(sec => sec.items) : []
   const openItem = adding
     ? { id: `new:${adding.afterId || 'end'}`, isNew: true, type: 'item', title: '', length: 0, note: '', person: '', at: null, ...adding }
     : items.find(it => it.id === itemId) || null
   const closeSheet = () => { setItemId(null); setAdding(null) }
-  // Moving items: the order being arranged (every item id, headers included)
-  // and the item to show first, or null when not moving.
-  const [moving, setMoving] = useState(null)   // { ids, focus, saving, error }
-  const startMove = focus => { setItemId(null); setAdding(null); setMoving({ ids: plan.order.map(o => o.id), focus: focus || null, saving: false, error: '' }) }
-  const saveMove = async () => {
-    const before = plan.order.map(o => o.id)
-    if (moving.ids.join() === before.join()) { setMoving(null); return }
-    setMoving(m => ({ ...m, saving: true, error: '' }))
+  // Moving an item: OrderView's long-press drag hands over the new order
+  // (every item id, headers included). One write, then Undo puts it back.
+  const reorder = async (ids, before, movedId) => {
+    const title = plan?.order?.find(o => o.id === movedId)?.title || 'item'
     try {
-      await send('PUT', null, { ids: moving.ids, before })
-      setMoving(null)
-      showToast({ kind: 'move', itemId: 'order', back: before, current: moving.ids, text: 'Moved items in Planning Center' })
+      await send('PUT', null, { ids, before })
+      showToast({ kind: 'move', itemId: 'order', back: before, current: ids, text: `Moved ${title}` })
     } catch (e) {
-      if (e.status === 409) setMoving(null)
-      else setMoving(m => ({ ...m, saving: false, error: e.message }))
-      if (e.status === 409) showToast({ kind: 'note', text: e.message }, 6000)
+      showToast({ kind: 'note', text: e.message }, 6000)
+      throw e
     }
   }
 
@@ -240,12 +267,26 @@ function ServicePage({ id, summary, view, onView, onBack, onOpenPerson, onPullSe
     showToast({ kind: 'edit', itemId: it.id, title, back, current, text: `Saved ${title} to Planning Center` })
   }
   const onDeleted = it => showToast({ kind: 'delete', title: it.title, text: `Deleted ${it.title}` }, 5000)
+  // Someone was just asked (or penciled in) for an open spot: show them on
+  // the team, and offer Undo, which takes them back off the plan.
+  const onScheduled = async r => {
+    await load(true).catch(() => {})
+    showToast({ kind: 'schedule', memberId: r.memberId,
+      text: r.sent ? `Asked ${r.name} for ${r.position}` : `Penciled ${r.name} in for ${r.position}` })
+  }
+  const unschedule = async memberId => {
+    const r = await fetch(`/api/meta?plan=${id}&member=${memberId}`, { method: 'DELETE' })
+    const data = await r.json().catch(() => ({}))
+    await load(true).catch(() => {})
+    if (!r.ok) throw new Error(data.error || "Couldn't undo that in Planning Center.")
+  }
   const doUndo = async () => {
-    if (!undo || undo.busy || !undo.itemId) return
+    if (!undo || undo.busy || !(undo.itemId || undo.memberId)) return
     clearTimeout(undoTimer.current)
     setUndo(u => ({ ...u, busy: true }))
     try {
       if (undo.kind === 'move') await send('PUT', null, { ids: undo.back, before: undo.current })
+      else if (undo.kind === 'schedule') await unschedule(undo.memberId)
       else if (undo.kind === 'add') await send('DELETE', undo.itemId, { before: { title: undo.title } })
       else await send('PATCH', undo.itemId, { changes: undo.back, before: undo.current })
       setUndo(null)
@@ -258,7 +299,24 @@ function ServicePage({ id, summary, view, onView, onBack, onOpenPerson, onPullSe
   const startsAt = plan?.startsAt || summary?.startsAt
   const me = plan?.me || summary?.me
   const done = startsAt && new Date(startsAt) < new Date()
-  const sub = [timeOf(startsAt), me && `${done ? 'You were' : "You're"} on ${listOf(me.positions) || 'the team'}`].filter(Boolean).join(' · ')
+  const asked = !done && plan?.me?.asked?.length ? plan.me.asked : []
+  const onlyAsked = asked.length && !plan.me.confirmed && asked.length === plan.me.positions.length
+  const sub = [timeOf(startsAt), me && (onlyAsked
+    ? `You're asked for ${listOf(me.positions) || 'the team'}`
+    : `${done ? 'You were' : "You're"} on ${listOf(me.positions) || 'the team'}`)].filter(Boolean).join(' · ')
+
+  // Answer your own request to serve (Accept / Decline on the card below the title).
+  const answer = async (ask, response, reason = '') => {
+    const r = await fetch(`/api/meta?plan=${id}&member=${ask.memberId}&answer=${response}`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ reason }),
+    })
+    const data = await r.json().catch(() => ({}))
+    await load(true).catch(() => {})
+    onAnswered?.()
+    if (!r.ok) throw new Error(data.error || "Couldn't answer in Planning Center.")
+    const what = ask.position || ask.team || 'this service'
+    showToast({ kind: 'answer', text: response === 'accept' ? `You're on for ${what}` : `Declined ${what}` }, 5000)
+  }
 
   return (
     <div className="home-scroll" ref={ptr.ref}>
@@ -271,7 +329,10 @@ function ServicePage({ id, summary, view, onView, onBack, onOpenPerson, onPullSe
         <header className="section-head service-head">
           <h1 className="section-title">{startsAt ? dateTitle(startsAt) : 'Service'}</h1>
           {sub && <p className="service-sub">{sub}</p>}
+          <UpdatedLine at={plan && planAt} onRefresh={() => load(true)} />
         </header>
+
+        {asked.map(a => <AskCard key={a.memberId} ask={a} onAnswer={answer} />)}
 
         <div className="range-tabs service-tabs" role="tablist" aria-label="Service">
           {['order', 'team'].map(v => (
@@ -291,115 +352,112 @@ function ServicePage({ id, summary, view, onView, onBack, onOpenPerson, onPullSe
           ) : !plan ? (
             <div className="home-empty home-empty-quiet"><div><span>Loading the service…</span></div></div>
           ) : view === 'team' ? (
-            <TeamView plan={plan} onOpenPerson={onOpenPerson} currentUserId={currentUserId} />
+            <TeamView plan={plan} onOpenPerson={onOpenPerson} currentUserId={currentUserId} onAddToSpot={setSpot} />
           ) : (
-            moving ? (
-              <MoveView plan={plan} moving={moving} onChange={ids => setMoving(m => ({ ...m, ids, error: '' }))}
-                onCancel={() => setMoving(null)} onSave={saveMove} />
-            ) : (
-              <OrderView plan={plan} onOpenItem={setItemId} onMove={() => startMove(null)}
-                onAdd={() => { const last = items[items.length - 1]; setAdding({ afterId: last?.id || null, afterTitle: last?.title || '' }) }} />
-            )
+            <OrderView plan={plan} onOpenItem={setItemId} onReorder={reorder}
+              onAdd={() => { const last = items[items.length - 1]; setAdding({ afterId: last?.id || null, afterTitle: last?.title || '' }) }} />
           )}
         </div>
       </div>
       <ItemSheet item={openItem} plan={plan} canEdit={!!plan?.canEdit}
         onClose={closeSheet} onSave={saveItem} onSaved={onSaved}
         onDelete={deleteItem} onDeleted={onDeleted}
-        onAddBelow={it => { setItemId(null); setAdding({ afterId: it.id, afterTitle: it.title }) }}
-        onMove={it => startMove(it.id)} />
+        onAddBelow={it => { setItemId(null); setAdding({ afterId: it.id, afterTitle: it.title }) }} />
+      <SpotSheet spot={spot} plan={plan} onClose={() => setSpot(null)} onScheduled={onScheduled} />
       {undo && (
         <div className="service-toast" role="status">
           <span>{undo.error || (undo.busy ? 'Undoing…' : undo.text)}</span>
-          {!undo.error && !undo.busy && undo.itemId && !['delete', 'note'].includes(undo.kind) && <button onClick={doUndo}>Undo</button>}
+          {!undo.error && !undo.busy && (undo.itemId || undo.memberId) && undo.kind !== 'delete' && <button onClick={doUndo}>Undo</button>}
         </div>
       )}
     </div>
   )
 }
 
-function OrderView({ plan, onOpenItem, onAdd, onMove }) {
-  const editing = plan.canEdit && plan.canViewOrder
-  const add = editing && (
-    <div className="order-edit-row">
-      <button className="order-add" onClick={onAdd}><Plus size={17} strokeWidth={2.4} />Add item</button>
-      {(plan.order || []).filter(o => o.type !== 'header').length > 1 && (
-        <button className="order-add" onClick={onMove}><ArrowUpDown size={16} strokeWidth={2.4} />Move items</button>
+// A request to serve waiting on your answer: Accept, or Decline with an
+// optional reason for your leader. Planning Center gets the answer as yours.
+function AskCard({ ask, onAnswer }) {
+  const [declining, setDeclining] = useState(false)
+  const [reason, setReason] = useState('')
+  const [busy, setBusy] = useState('')
+  const [err, setErr] = useState('')
+  const go = async response => {
+    if (busy) return
+    setBusy(response); setErr('')
+    try { await onAnswer(ask, response, response === 'decline' ? reason : '') }
+    catch (e) { setErr(e.message); setBusy('') }
+  }
+  const spot = [ask.team, ask.position].filter(Boolean).join(' · ') || 'This service'
+  return (
+    <section className="ask-card" aria-label="Request to serve">
+      <div className="ask-card-head">
+        <span className="ask-card-kicker">You're asked to serve</span>
+        <span className="ask-card-spot">{spot}</span>
+      </div>
+      {declining ? (
+        <>
+          <label className="ask-card-label" htmlFor={`why-${ask.memberId}`}>Reason for your leader (optional)</label>
+          <textarea id={`why-${ask.memberId}`} className="ask-card-reason" rows={2} maxLength={500}
+            value={reason} onChange={e => setReason(e.target.value)} placeholder="Out of town that week" />
+          <p className="ask-card-note">Planning Center tells your leader, and your team may ask someone else to cover it. You can't take a decline back here.</p>
+          <div className="ask-card-actions">
+            <button className="ask-btn" disabled={!!busy} onClick={() => setDeclining(false)}>Cancel</button>
+            <button className="ask-btn ask-btn-decline" disabled={!!busy} onClick={() => go('decline')}>
+              {busy === 'decline' ? 'Declining…' : 'Decline'}
+            </button>
+          </div>
+        </>
+      ) : (
+        <div className="ask-card-actions">
+          <button className="ask-btn" disabled={!!busy} onClick={() => setDeclining(true)}>Decline…</button>
+          <button className="ask-btn ask-btn-accept" disabled={!!busy} onClick={() => go('accept')}>
+            {busy === 'accept' ? 'Accepting…' : 'Accept'}
+          </button>
+        </div>
       )}
-    </div>
+      {err && <p className="ask-card-error" role="alert">{err}</p>}
+    </section>
   )
+}
+
+function OrderView({ plan, onOpenItem, onAdd, onReorder }) {
+  const editing = !!(plan.canEdit && plan.canViewOrder)
+  const order = (plan.order || []).map(o => o.id)
+  const canMove = editing && !!onReorder && (plan.order || []).filter(o => o.type !== 'header').length > 1
+  const dragRef = useDragOrder({ enabled: canMove, order, onDrop: onReorder })
+  const add = editing && <>
+    {canMove && <p className="order-hint">Press and hold an item to drag it somewhere else.</p>}
+    <button className="order-add" onClick={onAdd}><Plus size={17} strokeWidth={2.4} />Add item</button>
+  </>
   if (!plan.canViewOrder || !plan.sections.length) {
     return <>
       <div className="home-empty home-empty-quiet"><div><span>No order of service for this one yet.</span></div></div>
       {add}
     </>
   }
-  return <>{plan.sections.map((sec, i) => {
+  return <div ref={dragRef} className={`order-view${canMove ? ' order-movable' : ''}`}>{plan.sections.map((sec, i) => {
     const timed = sec.items.some(it => it.at)
     const first = sec.items.find(it => it.at)
     return (
       <section className="service-section" key={i}>
-        <div className="home-section-head">
+        <div className="home-section-head" data-order-id={sec.id || ''}>
           <h2>{sec.title || 'Order'}{first ? ` · ${timeOf(first.at)}` : ''}</h2>
         </div>
         <div className="home-list">
-          {sec.items.map(it => <OrderItem key={it.id} it={it} timed={timed} onOpen={() => onOpenItem(it.id)} />)}
+          {sec.items.map(it => <OrderItem key={it.id} it={it} timed={timed} movable={canMove} onOpen={() => onOpenItem(it.id)} />)}
         </div>
       </section>
     )
-  })}{add}</>
+  })}{add}</div>
 }
 
-// Moving items: the whole order (headers included, so an item can move into
-// another section), each item with up/down arrows. Nothing reaches Planning
-// Center until Save, which sends the new order in one go.
-function MoveView({ plan, moving, onChange, onCancel, onSave }) {
-  const byId = Object.fromEntries((plan.order || []).map(o => [o.id, o]))
-  const ids = moving.ids
-  const focusRef = useRef(null)
-  useEffect(() => { focusRef.current?.scrollIntoView({ block: 'center' }) }, [])
-  const move = (index, by) => {
-    const to = index + by
-    if (to < 0 || to >= ids.length) return
-    const next = ids.slice()
-    ;[next[index], next[to]] = [next[to], next[index]]
-    onChange(next)
-  }
-  const changed = ids.join() !== (plan.order || []).map(o => o.id).join()
-  return (
-    <div className="move-view">
-      <div className="move-bar">
-        <button className="item-sheet-btn" onClick={onCancel} disabled={moving.saving}>Cancel</button>
-        <span>Move items</span>
-        <button className="item-sheet-btn bold" onClick={onSave} disabled={moving.saving || !changed}>{moving.saving ? 'Saving…' : 'Save'}</button>
-      </div>
-      <p className="move-help">Use the arrows to move an item. Moving past a heading puts it in that section.</p>
-      {moving.error && <div className="home-error item-sheet-error">{moving.error}</div>}
-      <div className="move-list">
-        {ids.map((id, index) => {
-          const o = byId[id]
-          if (!o) return null
-          if (o.type === 'header') return <div key={id} className="move-header">{o.title || 'Section'}</div>
-          const focus = id === moving.focus
-          return (
-            <div key={id} className={`move-row${focus ? ' focus' : ''}${o.type === 'song' ? ' song' : ''}`} ref={focus ? focusRef : null}>
-              <span className="move-title">{o.title}</span>
-              <button aria-label={`Move ${o.title} up`} onClick={() => move(index, -1)} disabled={index === 0 || moving.saving}><ChevronUp size={20} /></button>
-              <button aria-label={`Move ${o.title} down`} onClick={() => move(index, 1)} disabled={index === ids.length - 1 || moving.saving}><ChevronDown size={20} /></button>
-            </div>
-          )
-        })}
-      </div>
-    </div>
-  )
-}
-
-function OrderItem({ it, timed, onOpen }) {
+function OrderItem({ it, timed, movable, onOpen }) {
   const song = it.type === 'song'
   const detail = song ? [it.key && `Key of ${it.key}`, it.arrangement].filter(Boolean).join(' · ') : ''
   const len = minutes(it.length)
   return (
-    <button className={`order-item${song ? ' order-song' : ''}`} onClick={onOpen}>
+    <button className={`order-item${song ? ' order-song' : ''}`} onClick={onOpen}
+      data-order-id={it.id} data-drag-id={movable ? it.id : undefined}>
       {timed && <span className="order-time">{shortTime(it.at)}</span>}
       <span className="order-main">
         <span className="order-title">{it.title}</span>
@@ -413,7 +471,9 @@ function OrderItem({ it, timed, onOpen }) {
 
 const STATUS_LABEL = { confirmed: 'Confirmed', waiting: 'Waiting', declined: 'Declined' }
 
-function TeamView({ plan, onOpenPerson, currentUserId }) {
+// Everyone scheduled, by team, with each team's open spots at the end of it.
+// Schedulers get Add on an open spot.
+function TeamView({ plan, onOpenPerson, currentUserId, onAddToSpot }) {
   const going = plan.team.filter(m => m.status !== 'declined')
   const confirmed = going.filter(m => m.status === 'confirmed').length
   const waiting = going.length - confirmed
@@ -425,11 +485,14 @@ function TeamView({ plan, onOpenPerson, currentUserId }) {
   ].filter(Boolean).join(' · ')
 
   const teams = []
-  for (const m of plan.team) {
-    let t = teams.find(x => x.name === m.team)
-    if (!t) teams.push(t = { name: m.team, members: [] })
-    t.members.push(m)
+  const teamFor = (name, teamId) => {
+    let t = teams.find(x => x.name === name)
+    if (!t) teams.push(t = { name, teamId, members: [], spots: [] })
+    if (!t.teamId && teamId) t.teamId = teamId
+    return t
   }
+  for (const m of plan.team) teamFor(m.team, m.teamId).members.push(m)
+  for (const n of plan.needed || []) teamFor(n.team || 'Team', n.teamId).spots.push(n)
 
   if (!plan.team.length && !open) {
     return <div className="home-empty home-empty-quiet"><div><span>Nobody is scheduled for this service yet.</span></div></div>
@@ -445,6 +508,7 @@ function TeamView({ plan, onOpenPerson, currentUserId }) {
             {t.members.map(m => {
               const person = plan.people?.[m.personId]
               const me = String(m.personId) === String(currentUserId)
+              const status = m.notSent ? 'notsent' : m.status
               const body = (
                 <>
                   <Avatar person={{ name: m.name, avatar: person?.avatar }} className="avatar team-avatar" />
@@ -452,7 +516,7 @@ function TeamView({ plan, onOpenPerson, currentUserId }) {
                     <span className="team-name">{m.name}{me && <span className="you-pill">You</span>}</span>
                     <span className="team-pos">{m.position}</span>
                   </span>
-                  <span className={`service-chip chip-${m.status}`}>{STATUS_LABEL[m.status]}</span>
+                  <span className={`service-chip chip-${status}`}>{m.notSent ? 'Not sent' : STATUS_LABEL[m.status]}</span>
                 </>
               )
               const cls = `team-row${m.status === 'declined' ? ' team-declined' : ''}`
@@ -460,21 +524,22 @@ function TeamView({ plan, onOpenPerson, currentUserId }) {
                 ? <button key={m.id} className={cls} onClick={() => onOpenPerson(m.personId, person)}>{body}</button>
                 : <div key={m.id} className={cls}>{body}</div>
             })}
-          </div>
-        </section>
-      ))}
-      {open > 0 && (
-        <section className="service-section">
-          <div className="home-section-head"><h2>Still needed</h2></div>
-          <div className="needed-chips">
-            {plan.needed.map(n => (
-              <span key={n.id || `${n.team}-${n.position}`} className="needed-chip">
-                {n.position}{n.quantity > 1 ? ` ×${n.quantity}` : ''}{n.team && <span>{n.team}</span>}
-              </span>
+            {t.spots.map(n => (
+              <div key={n.id || `${t.name}-${n.position}`} className="team-row team-open">
+                <span className="avatar team-avatar team-open-avatar" aria-hidden="true"><Plus size={16} strokeWidth={2.4} /></span>
+                <span className="team-main">
+                  <span className="team-name">{n.position}</span>
+                  <span className="team-pos">{n.quantity > 1 ? `${n.quantity} open` : 'Open'}</span>
+                </span>
+                {plan.canSchedule && t.teamId && (
+                  <button className="team-add" aria-label={`Add someone for ${n.position}`}
+                    onClick={() => onAddToSpot({ teamId: t.teamId, team: t.name, position: n.position, open: n.quantity })}>Add</button>
+                )}
+              </div>
             ))}
           </div>
         </section>
-      )}
+      ))}
     </>
   )
 }

@@ -3,16 +3,15 @@ import { useEffect, useRef, useState } from 'react'
 // Gestures tour: opened from Profile → Gestures tour. It takes the leader to
 // the real Home page, greys the screen out, and lights up the part each step
 // is about while they do the gesture for real on the live app:
-//   1. swipe left to People   2. swipe right back to Home
-//   3. pull down to refresh   4. pull further to search
+//   1. swipe left to People   2. swipe right back to Home   3. pull down to search
 // A step moves on by itself once the gesture happens (App passes the current
-// tab, and `signal` is a ref App calls with 'refresh' or 'search' when those
-// fire). Next moves on without doing it; Skip, or Escape, ends the tour.
+// tab, and `signal` is a ref App calls with 'search' when a pull opens search).
+// There's no refresh step: the app keeps itself up to date (useAutoRefresh.js). Next moves on without doing it; Skip, or Escape, ends the tour.
 //
 // The grey layer lets touches through so swipes and pulls reach the page, but
 // taps on the page and tab bar are swallowed, so a stray tap can't open a
 // guest or jump tabs mid-tour. Keep the words in step with useSwipeTabs.js
-// and usePullToRefresh.jsx if those gestures change.
+// and usePullToSearch.jsx if those gestures change.
 
 const STEPS = [
   {
@@ -26,22 +25,15 @@ const STEPS = [
     body: 'Swipe right to go back to Home. The tabs come in the same order as the bar: Home, People, Services, Profile.',
   },
   {
-    target: 'top', hint: 'pull', signal: 'refresh',
-    title: 'Pull down to refresh',
-    body: 'From the top of the page, pull down. When it says Release to refresh, let go and the page reloads.',
-    nudge: { on: 'search', text: 'That pull went far enough to open search. Close it, then let go a little sooner, at Release to refresh.' },
-  },
-  {
-    target: 'top', hint: 'pull-far', signal: 'search',
-    title: 'Pull further to search',
-    body: "Pull down again, but don't let go at Release to refresh. Keep going until it says Release to search, then let go.",
-    nudge: { on: 'refresh', text: "That one refreshed. Try again and keep pulling past Release to refresh." },
-    last: 'Search opens over the page, and that finishes the tour.',
+    target: 'top', hint: 'pull', signal: 'search',
+    title: 'Pull down to search',
+    body: 'From the top of the page, pull down. When it says Release to search, let go and search opens over the page.',
+    last: "No need to pull to refresh: the Toolkit keeps itself up to date. Tap Updated at the top if you ever want the very latest.",
   },
 ]
 
 // The lit-up area: the tab bar, or the top of the page you're on down to the
-// end of its title (where the pull prompts show), measured every frame so it
+// end of its title (where the pull prompt and the Updated line show), measured every frame so it
 // follows the page as it slides and as a pull opens up.
 function measure(target) {
   if (target === 'tabbar') {

@@ -7,12 +7,20 @@
 //   addItem(planId, fields, afterId) → adds an item (below afterId, or at the end)
 //   deleteItem(planId, itemId, before) → removes one item
 //   reorderItems(planId, ids, before) → puts the plan's items in a new order
+//   canScheduleServices(user) → may this person put people on a team from the Toolkit
+//   spotCandidates(planId, teamId, position, userId) → who could fill one open spot
+//   schedulePerson(planId, spot, userId) → asks one person to fill an open spot
+//   unschedulePerson(planId, memberId) → takes back a request the Toolkit just made (Undo)
+//   openAsks() → every request waiting on an answer on the upcoming services
+//   answerAsk(planId, memberId, userId, 'accept' | 'decline', reason) → the
+//     signed-in leader answers their own request to serve
 //
-// The only writes are these four: one service order item at a time (its
-// title, length, notes (its description) and "Person" note), and the order. Plans come from the one service type
+// The writes are these: one service order item at a time (its title, length,
+// notes (its description) and "Person" note), the order of the items, and one person at a time onto
+// an open spot on a team. Plans come from the one service type
 // in ministry.config.js (MINISTRY.pco.services.serviceType).
 import { pcoFetch, pcoFetchAll, authHeader } from './pco.js'
-import { peopleById } from './person.js'
+import { peopleById, realAvatar } from './person.js'
 import { MINISTRY } from '../../ministry.config.js'
 
 const TYPE = () => MINISTRY.pco.services.serviceType
@@ -51,6 +59,9 @@ async function roster(planId) {
       name:     m.attributes.name || 'Someone',
       position: m.attributes.team_position_name || '',
       status:   STATUS[m.attributes.status] || 'waiting',
+      // Penciled in: Planning Center is holding their request until someone
+      // sends it, so they haven't been asked yet.
+      notSent:  m.attributes.status === 'U' && !!m.attributes.prepare_notification && !m.attributes.notification_sent_at,
       photo:    m.attributes.photo_thumbnail || null,
       teamId:   teamId || null,
       team:     teams[teamId]?.name || 'Team',
@@ -69,6 +80,7 @@ async function neededPositions(planId) {
       id:       n.id,
       position: n.attributes.team_position_name || 'Open spot',
       quantity: n.attributes.quantity || 1,
+      teamId:   n.relationships?.team?.data?.id || null,
       team:     teams[n.relationships?.team?.data?.id] || '',
     }))
   } catch (err) {
@@ -77,9 +89,35 @@ async function neededPositions(planId) {
   }
 }
 
+// The signed-in leader's part in one service. asked: the requests Planning
+// Center has sent them that they haven't answered yet (penciled-in requests
+// that haven't been sent don't count: they haven't been asked).
 const myRole = (members, userId) => {
   const mine = members.filter(m => String(m.personId) === String(userId) && m.status !== 'declined')
-  return mine.length ? { positions: mine.map(m => m.position).filter(Boolean), confirmed: mine.every(m => m.status === 'confirmed') } : null
+  if (!mine.length) return null
+  return {
+    positions: mine.map(m => m.position).filter(Boolean),
+    confirmed: mine.every(m => m.status === 'confirmed'),
+    asked:     mine.filter(isAsk).map(m => ({ memberId: m.id, team: m.team, position: m.position })),
+  }
+}
+
+// A request that's out and waiting on an answer: Unconfirmed and sent.
+const isAsk = m => m.status === 'waiting' && !m.notSent && !!m.personId
+
+// Every open request on the upcoming YA services (the same services the list
+// shows), for the daily push to people who were asked in Planning Center.
+//   → [{ memberId, personId, name, team, position, planId, startsAt }]
+export async function openAsks() {
+  const page = await pcoFetch(`${base()}/plans?filter=future&order=sort_date&per_page=${UPCOMING}&include=plan_times`)
+  const plans = page.data || [], included = page.included || []
+  const rosters = await eachLimited(plans, 4, p =>
+    roster(p.id).catch(err => { console.error('services: roster failed', p.id, err.message); return [] }))
+  return plans.flatMap((p, i) => {
+    const { startsAt } = mainTime(timesFor(p, included), p.attributes.sort_date)
+    return rosters[i].filter(isAsk).map(m =>
+      ({ memberId: m.id, personId: String(m.personId), name: m.name, team: m.team, position: m.position, planId: String(p.id), startsAt }))
+  })
 }
 
 // when: 'upcoming' (next few, soonest first) or 'past' (last few, newest first)
@@ -144,7 +182,7 @@ export function buildSections(items, startsAt) {
   let clock = startsAt ? new Date(startsAt).getTime() : null
   for (const item of items) {
     if (item.type === 'header') {
-      current = { title: item.title, items: [] }
+      current = { id: item.id, title: item.title, items: [] }
       sections.push(current)
       continue
     }
@@ -156,7 +194,7 @@ export function buildSections(items, startsAt) {
   return sections.filter(s => s.items.length)
 }
 
-export async function serviceDetail(planId, userId, canEdit = false) {
+export async function serviceDetail(planId, userId, canEdit = false, canSchedule = false) {
   if (!/^\d+$/.test(String(planId))) throw new Error('bad plan')
   const [planRes, itemsRes, members, needed] = await Promise.all([
     pcoFetch(`${base()}/plans/${planId}?include=plan_times`),
@@ -182,6 +220,7 @@ export async function serviceDetail(planId, userId, canEdit = false) {
     title:     plan.attributes.title || plan.attributes.series_title || '',
     canViewOrder: plan.attributes.can_view_order !== false,
     canEdit:   !!canEdit,
+    canSchedule: !!canSchedule,
     times:     times.map(t => ({ name: t.attributes.name || '', type: t.attributes.time_type, startsAt: t.attributes.starts_at, endsAt: t.attributes.ends_at })),
     sections:  buildSections(items, main.startsAt),
     // Every item in order, headers included, for moving items around.
@@ -200,20 +239,30 @@ export async function serviceDetail(planId, userId, canEdit = false) {
 // order in Planning Center). Viewers never can. Writes go through the
 // Toolkit's own Planning Center connection.
 const EDIT_MS = 5 * 60_000
-const _editors = new Map()   // pcoId → { at, ok }
+const _permissions = new Map()   // pcoId → { at, level }
+async function servicesLevel(id) {
+  const hit = _permissions.get(id)
+  if (hit && Date.now() - hit.at < EDIT_MS) return hit.level
+  let level = ''
+  try {
+    const { data } = await pcoFetch(`/services/v2/people/${id}`)
+    level = String(data?.attributes?.permissions || '').trim().toLowerCase()
+  } catch { level = '' }   // not in Services, or Planning Center didn't answer
+  _permissions.set(id, { at: Date.now(), level })
+  return level
+}
 export async function canEditServices(user, admin = false) {
   if (!user || user.role === 'viewer') return false
   if (admin) return true
-  const id = String(user.id)
-  const hit = _editors.get(id)
-  if (hit && Date.now() - hit.at < EDIT_MS) return hit.ok
-  let ok = false
-  try {
-    const { data } = await pcoFetch(`/services/v2/people/${id}`)
-    ok = /^(editor|administrator)$/i.test(String(data?.attributes?.permissions || '').trim())
-  } catch { ok = false }   // not in Services, or Planning Center didn't answer
-  _editors.set(id, { at: Date.now(), ok })
-  return ok
+  return /^(editor|administrator)$/.test(await servicesLevel(String(user.id)))
+}
+// Who may put people on a team: Toolkit admins, and leaders who are
+// Schedulers (or higher) in Planning Center Services, the level that can
+// schedule people there.
+export async function canScheduleServices(user, admin = false) {
+  if (!user || user.role === 'viewer') return false
+  if (admin) return true
+  return /^(scheduler|editor|administrator)$/.test(await servicesLevel(String(user.id)))
 }
 
 let _personCategory = null   // { at, id }
@@ -366,4 +415,216 @@ export async function reorderItems(planId, ids = [], before = null) {
   })
   if (!r.ok) throw new Error(`PCO ${r.status} ${url}: ${(await r.text()).slice(0, 300)}`)
   return { moved: true }
+}
+
+// ── Putting someone on an open spot ────────────────────────────────
+// An open spot is a needed position on the plan: a team and a position name
+// (like Band · Vocals). The people who could fill it are the people assigned
+// to that position on the team in Planning Center (everyone on the team if
+// nobody is assigned to the position), split into:
+//   free: not on this service, not blocked out, didn't say no
+//   on:   already on this service (any team)
+//   out:  blocked out on the service date, or said no to this service
+const sameName = (a, b) => String(a || '').trim().toLowerCase() === String(b || '').trim().toLowerCase()
+const personName = p => (p?.attributes?.full_name || [p?.attributes?.first_name, p?.attributes?.last_name].filter(Boolean).join(' ') || '').trim()
+const shortDate = d => new Date(d).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' })
+
+// A few at a time, so a big team doesn't hit Planning Center's rate limit.
+async function eachLimited(list, n, fn) {
+  const out = new Array(list.length)
+  let next = 0
+  await Promise.all(Array.from({ length: Math.min(n, list.length) }, async () => {
+    while (next < list.length) { const i = next++; out[i] = await fn(list[i], i) }
+  }))
+  return out
+}
+
+const overlaps = (aStart, aEnd, bStart, bEnd) => new Date(aStart) < new Date(bEnd) && new Date(bStart) < new Date(aEnd)
+
+// The person's blockout that covers [start, end], or null. Repeating
+// blockouts are checked against the dates Planning Center generated for them.
+export async function blockoutDuring(personId, start, end) {
+  // No filter: a repeating blockout that started long ago still counts.
+  const { data } = await pcoFetchAll(`/services/v2/people/${personId}/blockouts?per_page=100`)
+  for (const b of data) {
+    const a = b.attributes
+    if (!a.repeat_frequency || a.repeat_frequency === 'no_repeat') {
+      if (a.starts_at && a.ends_at && overlaps(a.starts_at, a.ends_at, start, end)) return { startsAt: a.starts_at, endsAt: a.ends_at }
+      continue
+    }
+    if (a.repeat_until && a.repeat_until < String(start).slice(0, 10)) continue
+    const { data: dates } = await pcoFetchAll(`/services/v2/people/${personId}/blockouts/${b.id}/blockout_dates?per_page=100`)
+    const hit = dates.find(d => overlaps(d.attributes.starts_at_utc || d.attributes.starts_at, d.attributes.ends_at_utc || d.attributes.ends_at, start, end))
+    if (hit) return { startsAt: hit.attributes.starts_at, endsAt: hit.attributes.ends_at, repeats: true }
+  }
+  return null
+}
+
+const outWhy = blockout => blockout.repeats
+  ? 'Blocked out that day'
+  : shortDate(blockout.startsAt) === shortDate(blockout.endsAt)
+    ? `Blocked out ${shortDate(blockout.startsAt)}`
+    : `Blocked out ${shortDate(blockout.startsAt)} to ${shortDate(blockout.endsAt)}`
+
+// Who replies go to: the leader asking, if they lead this team; otherwise
+// the team's first leader in Planning Center; otherwise nobody set (Planning
+// Center then sends replies to whoever scheduled them).
+async function respondsTo(teamId, userId) {
+  const { data, included } = await pcoFetchAll(`/services/v2/teams/${teamId}/team_leaders?include=people&per_page=100`)
+  const ids = data.map(l => l.relationships?.person?.data?.id).filter(Boolean)
+  if (!ids.length) return null
+  const id = ids.find(x => String(x) === String(userId)) || ids[0]
+  let name = personName(included.find(i => i.type === 'Person' && i.id === id))
+  if (!name) name = personName((await pcoFetch(`/services/v2/people/${id}`).catch(() => ({}))).data)
+  return { id: String(id), name: name || 'the team leader' }
+}
+
+async function planWindow(planId) {
+  const res = await pcoFetch(`${base()}/plans/${planId}?include=plan_times`)
+  const main = mainTime(timesFor(res.data, res.included || []), res.data.attributes.sort_date)
+  if (!main.startsAt) throw new Error('bad plan')
+  const end = main.endsAt || new Date(new Date(main.startsAt).getTime() + 2 * 60 * 60_000).toISOString()
+  return { startsAt: main.startsAt, endsAt: end }
+}
+
+export async function spotCandidates(planId, teamId, position, userId = null) {
+  if (!/^\d+$/.test(String(planId)) || !/^\d+$/.test(String(teamId)) || !String(position || '').trim()) throw new Error('bad spot')
+  const [needed, members, when] = await Promise.all([neededPositions(planId), roster(planId), planWindow(planId)])
+  const spot = (needed || []).find(n => String(n.teamId) === String(teamId) && sameName(n.position, position))
+  if (!spot) throw new Error('filled')
+  if (new Date(when.startsAt) < new Date()) throw new Error('past')
+
+  const [{ data, included }, leader] = await Promise.all([
+    pcoFetchAll(`/services/v2/teams/${teamId}/person_team_position_assignments?include=person,team_position&per_page=100`),
+    respondsTo(teamId, userId).catch(() => null),
+  ])
+  const positionOf = a => included.find(i => i.type === 'TeamPosition' && i.id === a.relationships?.team_position?.data?.id)
+  const inPosition = data.filter(a => sameName(positionOf(a)?.attributes?.name, spot.position))
+  const wholeTeam = !inPosition.length
+  const seen = new Set()
+  const people = (wholeTeam ? data : inPosition).map(a => a.relationships?.person?.data?.id).filter(Boolean)
+    .filter(id => !seen.has(id) && seen.add(id))
+    .map(id => {
+      const p = included.find(i => i.type === 'Person' && i.id === id)
+      return { personId: String(id), name: personName(p) || 'Someone', photo: realAvatar(p?.attributes?.photo_thumbnail_url) }
+    })
+
+  const onPlan = id => members.filter(m => String(m.personId) === String(id))
+  const shaped = await eachLimited(people, 4, async p => {
+    const mine = onPlan(p.personId)
+    const going = mine.find(m => m.status !== 'declined')
+    if (going) return { ...p, group: 'on', why: going.position ? `On this service: ${going.position}` : `On this service with ${going.team}` }
+    const no = mine.find(m => m.status === 'declined')
+    if (no) return { ...p, group: 'out', why: 'Said no to this service' }
+    const blockout = await blockoutDuring(p.personId, when.startsAt, when.endsAt).catch(() => null)
+    if (blockout) return { ...p, group: 'out', why: outWhy(blockout) }
+    return { ...p, group: 'free', why: '' }
+  })
+  const order = { free: 0, on: 1, out: 2 }
+  shaped.sort((a, b) => order[a.group] - order[b.group] || a.name.localeCompare(b.name))
+  return {
+    teamId: String(teamId), team: spot.team, position: spot.position, open: spot.quantity,
+    startsAt: when.startsAt, wholeTeam, respondsTo: leader, people: shaped,
+  }
+}
+
+// Asks one person to fill an open spot. They go on the plan as Unconfirmed,
+// like scheduling them in Planning Center. sendNow: false pencils them in
+// (Planning Center holds the request until someone sends it there); true
+// asks Planning Center to send it now. Only someone the picker offered as
+// free can be asked, and only while the spot is still open.
+const MAX_NOTE = 1000
+export async function schedulePerson(planId, spot = {}, userId = null) {
+  const { teamId, position, personId } = spot
+  if (!/^\d+$/.test(String(personId || ''))) throw new Error('bad spot')
+  const list = await spotCandidates(planId, teamId, position, userId)
+  const who = list.people.find(p => p.personId === String(personId))
+  if (!who) throw new Error('not on team')
+  if (who.group !== 'free') throw new Error('not free')
+  const attributes = {
+    person_id: Number(personId),
+    team_id: Number(teamId),
+    status: 'U',
+    team_position_name: list.position,
+    prepare_notification: !spot.sendNow,
+  }
+  const note = clean(spot.note, MAX_NOTE)
+  if (note) attributes.notes = note
+  if (list.respondsTo) attributes.responds_to_id = Number(list.respondsTo.id)
+  const { data } = await pcoFetch(`${base()}/plans/${planId}/team_members`, {
+    method: 'POST', body: JSON.stringify({ data: { type: 'PlanPerson', attributes } }),
+  })
+  return {
+    memberId: String(data.id), personId: String(personId), name: who.name, position: list.position, team: list.team,
+    startsAt: list.startsAt, sent: !!spot.sendNow,
+  }
+}
+
+// Undo, for a request the Toolkit made moments ago: takes them off the plan.
+// Only while they're still Unconfirmed and within a few minutes, so it can't
+// remove someone who answered or was scheduled some other way.
+const UNDO_MS = 3 * 60_000
+export async function unschedulePerson(planId, memberId) {
+  if (!/^\d+$/.test(String(planId)) || !/^\d+$/.test(String(memberId))) throw new Error('bad spot')
+  const path = `${base()}/plans/${planId}/team_members/${memberId}`
+  let m
+  try { ({ data: m } = await pcoFetch(path)) } catch (e) {
+    if (/^PCO 404/.test(e.message)) throw new Error('changed')
+    throw e
+  }
+  const a = m?.attributes || {}
+  if (a.status !== 'U' || !a.created_at || Date.now() - new Date(a.created_at).getTime() > UNDO_MS) throw new Error('changed')
+  await pcoDelete(path)
+  return { removed: true }
+}
+
+// ── Answering a request to serve ───────────────────────────────────
+// The signed-in leader answers their own request: accept or decline (with an
+// optional reason for whoever the request replies to). Only their own, only
+// while it's still waiting. First as the person's own answer (Planning
+// Center's schedule accept/decline, the same as tapping it in Services, which
+// tells the scheduler and, on a decline, can start the team's replacement
+// flow). If Planning Center won't take that from the Toolkit's connection,
+// the Toolkit sets the status on the plan instead, as a scheduler would.
+const MAX_REASON = 500
+const ANSWER = { accept: { status: 'C', word: 'confirmed' }, decline: { status: 'D', word: 'declined' } }
+
+async function pcoPost(path, body) {
+  const url = `https://api.planningcenteronline.com${path}`
+  const res = await fetch(url, {
+    method: 'POST',
+    headers: { Authorization: authHeader(), ...(body ? { 'Content-Type': 'application/json' } : {}) },
+    ...(body ? { body: JSON.stringify(body) } : {}),
+  })
+  if (!res.ok) throw new Error(`PCO ${res.status} ${url}: ${(await res.text()).slice(0, 300)}`)
+}
+
+export async function answerAsk(planId, memberId, userId, response, reason = '') {
+  if (!/^\d+$/.test(String(planId)) || !/^\d+$/.test(String(memberId)) || !ANSWER[response]) throw new Error('bad answer')
+  const path = `${base()}/plans/${planId}/team_members/${memberId}`
+  let m
+  try { ({ data: m } = await pcoFetch(path)) } catch (e) {
+    if (/^PCO 404/.test(e.message)) throw new Error('changed')
+    throw e
+  }
+  if (String(m?.relationships?.person?.data?.id) !== String(userId)) throw new Error('not yours')
+  if (m.attributes?.status !== 'U') throw new Error('changed')
+  const why = response === 'decline' ? clean(reason, MAX_REASON) : ''
+
+  let via = 'schedule'
+  try {
+    await pcoPost(`/services/v2/people/${userId}/schedules/${memberId}/${response}`,
+      why ? { data: { type: 'Schedule', attributes: { reason: why } } } : null)
+  } catch (e) {
+    if (!/^PCO (403|404|405|422)/.test(e.message)) throw e
+    console.error('services: schedule answer refused, setting the status instead:', e.message)
+    via = 'status'
+    await pcoFetch(path, {
+      method: 'PATCH',
+      body: JSON.stringify({ data: { type: 'PlanPerson', id: String(memberId), attributes: {
+        status: ANSWER[response].status, ...(why ? { decline_reason: why } : {}),
+      } } }),
+    })
+  }
+  return { memberId: String(memberId), status: ANSWER[response].word, via }
 }

@@ -1,6 +1,7 @@
-import usePullToRefresh from './usePullToRefresh.jsx'
+import usePullToSearch from './usePullToSearch.jsx'
+import UpdatedLine from './UpdatedLine.jsx'
 import { useMemo, useState } from 'react'
-import { UserRoundSearch, Hand, Clock, MessageCircleHeart, PartyPopper, RefreshCw, AtSign, AlarmClock, MessageSquareText, CheckCheck } from 'lucide-react'
+import { UserRoundSearch, Hand, Clock, MessageCircleHeart, PartyPopper, RefreshCw, AtSign, AlarmClock, MessageSquareText, CheckCheck, CalendarCheck } from 'lucide-react'
 import CardRow from './CardRow.jsx'
 import InstallBanner from './InstallBanner.jsx'
 import { inCrew } from './badgeCount.js'
@@ -8,6 +9,7 @@ import { timeAgo } from './cardMeta.js'
 import { CREW_LABEL } from './listMeta.js'
 import { needsYou } from './needsYou.js'
 import { howLong } from './overdue.js'
+import { dateTitle, timeOf } from './servicesFormat.js'
 
 const PREVIEW = 6
 
@@ -26,15 +28,16 @@ const byNewest = key => (a, b) => (b[key] || '').localeCompare(a[key] || '')
 //   Who filled out a card → who claimed them → have they been texted?
 export default function HomeTab({
   greetName, cards, cardsError, cardsLoading, onRefresh, myCrew = 'all', currentUser,
-  selectedId, onSelect, onSeeAll, onClaim, busyCard, onPullRefresh, onPullSearch, unread = [],
+  selectedId, onSelect, onSeeAll, onClaim, busyCard, updatedAt, onRefreshNow, onPullSearch, unread = [],
+  asks = [], onOpenAsk,
 }) {
-  const ptr = usePullToRefresh(onPullRefresh, onPullSearch)
+  const ptr = usePullToSearch(onPullSearch)
   const [showAllDone, setShowAllDone] = useState(false)
   const [showAllNeeds, setShowAllNeeds] = useState(false)
 
   // "Needs you": what's waiting on this leader right now (docs/needs-you.md)
-  const needs = useMemo(() => needsYou({ cards, unread, me: currentUser, crew: myCrew }),
-    [cards, unread, currentUser, myCrew])
+  const needs = useMemo(() => needsYou({ cards, unread, asks, me: currentUser, crew: myCrew }),
+    [cards, unread, asks, currentUser, myCrew])
 
   // What Home shows for the chosen crew: that crew's guests, plus guests with no
   // crew yet (otherwise nobody's Home shows them), plus anyone this leader claimed
@@ -68,6 +71,7 @@ export default function HomeTab({
       <div className="home-inner">
         <header className="section-head">
           <h1 className="section-title">{greeting()}, {greetName || first}</h1>
+          <UpdatedLine at={updatedAt} onRefresh={onRefreshNow} />
         </header>
 
         <InstallBanner />
@@ -93,7 +97,7 @@ export default function HomeTab({
             <ul className="mention-list needs-list">
               {(showAllNeeds ? needs : needs.slice(0, PREVIEW)).map(item => (
                 <li key={item.key}>
-                  <NeedRow item={item} onOpen={() => onSelect(item.personId)} />
+                  <NeedRow item={item} onOpen={() => item.kind === 'serve' ? onOpenAsk?.(item.planId) : onSelect(item.personId)} />
                 </li>
               ))}
             </ul>
@@ -197,7 +201,8 @@ export default function HomeTab({
 
 const firstName = name => (name || 'Someone').split(' ')[0]
 
-// One row of "Needs you". Tapping it opens the guest.
+// One row of "Needs you". Tapping it opens the guest (or, for a request to
+// serve, that service's Team tab, where you can answer it).
 function NeedRow({ item, onOpen }) {
   const now = Date.now()
   const crew = CREW_LABEL[item.crew] || 'Needs a crew'
@@ -210,6 +215,10 @@ function NeedRow({ item, onOpen }) {
     sub = item.mine
       ? `You claimed them ${howLong(item.at, now)} ago and haven't texted yet`
       : `${crew} · waiting ${howLong(item.at, now)} for a claim`
+  } else if (item.kind === 'serve') {
+    Icon = CalendarCheck; tone = 'need-serve'; time = null
+    text = <>Asked to serve: <b>{[item.team, item.position].filter(Boolean).join(' · ') || 'a YA team'}</b></>
+    sub = `${dateTitle(item.startsAt)}${timeOf(item.startsAt) ? ` at ${timeOf(item.startsAt)}` : ''} · tap to answer`
   } else if (item.kind === 'mention') {
     text = <><b>{firstName(item.author)}</b> mentioned you on <b>{item.guest}</b></>
     sub = item.quote ? `“${item.quote}”` : null

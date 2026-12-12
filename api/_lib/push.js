@@ -12,6 +12,7 @@ import * as webpush from 'web-push'
 import { put, get, list } from '@vercel/blob'
 import { listCards } from './cards.js'
 import { peopleById } from './person.js'
+import { openAsks } from './services.js'
 import { badgeCount } from '../../src/components/badgeCount.js'
 import { MINISTRY } from '../../ministry.config.js'
 
@@ -117,8 +118,9 @@ export async function pushTo(pcoId, note) {
     return 0
   }
   // Each device gets its own badge number (its crew choice can differ):
-  // guests waiting on them + their unread mentions and crew notes.
-  const unread = note.badgeFor ? (await unreadMentions(pcoId)).length : 0
+  // guests waiting on them + their unread mentions and crew notes + requests
+  // to serve waiting on their answer.
+  const unread = note.badgeFor ? (await unreadMentions(pcoId)).length + (await asksWaiting(pcoId)) : 0
   const payloadFor = d => {
     const waiting = note.badgeFor ? note.badgeFor(d) : undefined
     const badge = Number.isInteger(waiting) ? waiting + unread : undefined
@@ -158,6 +160,23 @@ export async function pushToMany(pcoIds, note) {
 }
 
 // ── App-icon badge ──────────────────────────────────────────────────────
+// Requests to serve waiting on each person's answer (Home's "Needs you" rows
+// for them), from the upcoming services. Read at most every few minutes; a
+// failed read counts none rather than holding up a push.
+const ASKS_MS = 5 * 60_000
+let _asks = null   // { at, byPerson: Map }
+export async function asksWaiting(pcoId) {
+  if (!_asks || Date.now() - _asks.at > ASKS_MS) {
+    const byPerson = new Map()
+    try {
+      for (const a of await openAsks()) byPerson.set(String(a.personId), (byPerson.get(String(a.personId)) || 0) + 1)
+    } catch (err) { console.error('badge: requests to serve unavailable:', err.message) }
+    _asks = { at: Date.now(), byPerson }
+  }
+  return _asks.byPerson.get(String(pcoId)) || 0
+}
+export function __resetAsks(value = null) { _asks = value }
+
 // Loads the open follow-up cards once (with each guest's crew) and returns
 // (leaderName, crew) → the same number Home shows that leader.
 export async function badgeContext() {

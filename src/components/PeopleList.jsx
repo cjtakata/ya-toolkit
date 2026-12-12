@@ -1,4 +1,5 @@
-import usePullToRefresh from './usePullToRefresh.jsx'
+import usePullToSearch from './usePullToSearch.jsx'
+import UpdatedLine from './UpdatedLine.jsx'
 import { memo, useState, useMemo, useEffect, useRef } from 'react'
 import { Search, SlidersHorizontal, X, Check } from 'lucide-react'
 import PersonRow from './PersonRow.jsx'
@@ -38,9 +39,9 @@ const LIST_OPTIONS = CREW_OPTIONS
 // Memoized: its props are all stable, so switching tabs doesn't re-render the whole list mid-slide.
 export default memo(function PeopleList({
   people, loading, error, statusOptions = [],
-  myCrew = 'all', preset = null, cardsByPerson = {}, selectedId, onSelect, currentUser, onPullRefresh, onPullSearch,
+  myCrew = 'all', preset = null, cardsByPerson = {}, selectedId, onSelect, currentUser, updatedAt, onRefreshNow, onPullSearch,
 }) {
-  const ptr = usePullToRefresh(onPullRefresh, onPullSearch)
+  const ptr = usePullToSearch(onPullSearch)
   const [list, setList]         = useState(() => myCrew || 'all')
   const [gender, setGender]     = useState('all')
   const [cardF, setCardF]       = useState('all')   // connection-card filter
@@ -113,13 +114,14 @@ export default memo(function PeopleList({
 
   return (
     <div className="people-pane">
-      {/* The pull prompts sit above the title, as on Home: the pull is still
-          read on the list below, but the whole page slides down under them. */}
+      {/* The pull-to-search prompt sits above the title, as on Home: the pull is
+          read on the list below, but the whole page slides down under it. */}
       {ptr.indicator}
       <div className="people-top">
         <header className="people-head">
           <h1 className="section-title">People</h1>
           <span className="section-sub">{visible.length} {visible.length === 1 ? 'person' : 'people'}</span>
+          <UpdatedLine className="head-end" at={updatedAt} onRefresh={onRefreshNow} />
         </header>
         <div className="people-search-row">
           <div className="search-wrap">

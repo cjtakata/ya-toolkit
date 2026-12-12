@@ -12,7 +12,8 @@ import { withVisits, visitIndex, checkinDays, historyStart, checkinTimes } from 
 // GET /api/people?checkins=1&date=yyyy-mm-dd → { date, times: { personId: ISO time } }
 
 // Short in-memory cache so several leaders opening the app doesn't hammer PCO.
-// Pull-to-refresh asks for ?fresh=1; the app applies its own saves locally.
+// A tap on the app's "Updated …" line asks for ?fresh=1; its automatic
+// refreshes use this cache. The app applies its own saves locally.
 let _cache = null, _cacheAt = 0
 const CACHE_MS = 30_000
 

@@ -3,6 +3,7 @@ import { loadLeaders } from './_lib/texting.js'
 import { timingSafeEqual } from 'node:crypto'
 import { pushReady, cleanSubscription, addDevice, removeDevice, devicesFor, pushTo, badgeContext, startLog, saveLog, readLog } from './_lib/push.js'
 import { runOverdue } from './_lib/overdue.js'
+import { runServeAsks } from './_lib/serveAsks.js'
 
 export const config = { maxDuration: 60 }
 
@@ -23,13 +24,21 @@ export function isCronRequest(req, secret = process.env.CRON_SECRET) {
 // Every action only touches the signed-in leader's own devices.
 //
 // GET  /api/push from Vercel Cron (vercel.json)   → the daily overdue reminders
-//      (_lib/overdue.js). Acts only at 9 AM Pacific; ?force=1 runs it at any
+//      (_lib/overdue.js) and pushes about new requests to serve
+//      (_lib/serveAsks.js). Acts only at 9 AM Pacific; ?force=1 runs it at any
 //      hour, still only with the cron secret.
 export default async function handler(req, res) {
   if (req.method === 'GET' && isCronRequest(req)) {
     try {
       const result = await runOverdue({ force: req.query?.force === '1' })
       console.log('overdue reminders:', JSON.stringify(result))
+      // Same 9 AM run: a push for each new request to serve (_lib/serveAsks.js).
+      if (!result.skipped || result.skipped === 'push-off') {
+        result.serve = await runServeAsks().catch(err => {
+          console.error('serve pushes failed:', err.message); return { error: err.message }
+        })
+        console.log('serve pushes:', JSON.stringify(result.serve))
+      }
       return res.json(result)
     } catch (err) {
       console.error('overdue reminders failed:', err.message)

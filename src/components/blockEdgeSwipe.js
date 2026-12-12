@@ -45,7 +45,7 @@ export function blockEdgeSwipe() {
     if (!g.dir && g.moved) g.dir = Math.abs(dy) > Math.abs(dx) ? 'y' : 'x'
     // Sideways is the Toolkit's own swipe (it hears this touchmove too).
     // Up/down: scroll by hand, since the browser won't for this touch, unless
-    // a sheet drag or pull-to-refresh already has it (they cancel the move).
+    // a sheet drag or pull-to-search already has it (they cancel the move).
     if (g.dir === 'y' && !e.defaultPrevented) {
       const s = g.scroller || (g.scroller = scrollerOf(g.target))
       if (s) s.scrollTop -= t.clientY - g.lastY

@@ -4,8 +4,9 @@ import PersonRow from './PersonRow.jsx'
 import { MINISTRY } from '../../ministry.config.js'
 
 // Quick search: a search bar that drops in at the top of the screen with results
-// in a modal over the current page. Opened by pulling down past "Release to
-// refresh" (usePullToRefresh's second stage) or ⌘K / Ctrl+K / "/" on a keyboard.
+// in a modal over the current page. Opened by pulling down at the top of a page
+// (usePullToSearch) or ⌘K / Ctrl+K / "/" on a keyboard. onOpenChange(open) tells
+// App, which holds background refreshes while search is open.
 //
 // The layer stays mounted (just invisible) so open() can focus the input in the
 // same touch event that asked for it — iOS only raises the keyboard for a focus
@@ -33,7 +34,7 @@ function matches(name, words) {
   return words.every(w => parts.some(p => p.startsWith(w)))
 }
 
-export default forwardRef(function QuickSearch({ people, cardsByPerson = {}, currentUser, onSelect }, ref) {
+export default forwardRef(function QuickSearch({ people, cardsByPerson = {}, currentUser, onSelect, onOpenChange }, ref) {
   const [open, setOpen]   = useState(false)
   const [query, setQuery] = useState('')
   const [recent, setRecent] = useState(readRecent)
@@ -75,6 +76,9 @@ export default forwardRef(function QuickSearch({ people, cardsByPerson = {}, cur
   }, [people, query, recent])
 
   useEffect(() => { setActive(0) }, [query])
+  const changed = useRef(onOpenChange)
+  changed.current = onOpenChange
+  useEffect(() => { changed.current?.(open) }, [open])
 
   // Escape closes; arrows + Enter pick from the list on a keyboard
   function onKeyDown(e) {
