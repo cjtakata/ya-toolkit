@@ -1,7 +1,7 @@
 import usePullToSearch from './usePullToSearch.jsx'
 import UpdatedLine from './UpdatedLine.jsx'
 import { useMemo, useState } from 'react'
-import { UserRoundSearch, Hand, Clock, MessageCircleHeart, PartyPopper, RefreshCw, AtSign, AlarmClock, MessageSquareText, CheckCheck, CalendarCheck } from 'lucide-react'
+import { UserRoundSearch, Hand, Clock, MessageCircleHeart, PartyPopper, RefreshCw, AtSign, AlarmClock, MessageSquareText, CheckCheck, CalendarCheck, MessagesSquare } from 'lucide-react'
 import CardRow from './CardRow.jsx'
 import InstallBanner from './InstallBanner.jsx'
 import { inCrew } from './badgeCount.js'
@@ -29,7 +29,7 @@ const byNewest = key => (a, b) => (b[key] || '').localeCompare(a[key] || '')
 export default function HomeTab({
   greetName, cards, cardsError, cardsLoading, onRefresh, myCrew = 'all', currentUser,
   selectedId, onSelect, onSeeAll, onClaim, busyCard, updatedAt, onRefreshNow, onPullSearch, unread = [],
-  asks = [], onOpenAsk,
+  asks = [], onOpenAsk, onOpenComments,
 }) {
   const ptr = usePullToSearch(onPullSearch)
   const [showAllDone, setShowAllDone] = useState(false)
@@ -97,7 +97,8 @@ export default function HomeTab({
             <ul className="mention-list needs-list">
               {(showAllNeeds ? needs : needs.slice(0, PREVIEW)).map(item => (
                 <li key={item.key}>
-                  <NeedRow item={item} onOpen={() => item.kind === 'serve' ? onOpenAsk?.(item.planId) : onSelect(item.personId)} />
+                  <NeedRow item={item} onOpen={() => item.kind === 'serve' ? onOpenAsk?.(item.planId)
+                    : item.kind.startsWith('svc-') ? onOpenComments?.(item.planId) : onSelect(item.personId)} />
                 </li>
               ))}
             </ul>
@@ -202,7 +203,8 @@ export default function HomeTab({
 const firstName = name => (name || 'Someone').split(' ')[0]
 
 // One row of "Needs you". Tapping it opens the guest (or, for a request to
-// serve, that service's Team tab, where you can answer it).
+// serve, that service's Team tab, where you can answer it; for a service
+// comment, that service's Comments tab).
 function NeedRow({ item, onOpen }) {
   const now = Date.now()
   const crew = CREW_LABEL[item.crew] || 'Needs a crew'
@@ -222,6 +224,18 @@ function NeedRow({ item, onOpen }) {
   } else if (item.kind === 'mention') {
     text = <><b>{firstName(item.author)}</b> mentioned you on <b>{item.guest}</b></>
     sub = item.quote ? `“${item.quote}”` : null
+  } else if (item.kind === 'svc-mention') {
+    Icon = item.reply ? MessagesSquare : AtSign
+    text = item.reply
+      ? <><b>{firstName(item.author)}</b> replied to you on <b>{item.service || 'a service'}</b></>
+      : <><b>{firstName(item.author)}</b> mentioned {item.via && item.via !== 'you' ? <b>{item.via}</b> : 'you'} on <b>{item.service || 'a service'}</b></>
+    sub = item.quote ? `“${item.quote}”` : null
+  } else if (item.kind === 'svc-comment') {
+    Icon = MessagesSquare; tone = 'need-note'
+    text = item.count > 1
+      ? <>{item.count} new comments on <b>{item.service || 'a service'}</b></>
+      : <><b>{firstName(item.author)}</b> commented on <b>{item.service || 'a service'}</b></>
+    sub = item.quote ? `${item.count > 1 ? `${firstName(item.author)}: ` : ''}“${item.quote}”` : null
   } else if (item.kind === 'claimed') {
     Icon = Hand
     text = <>Text <b>{item.guest}</b></>

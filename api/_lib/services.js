@@ -70,6 +70,21 @@ async function roster(planId) {
   })
 }
 
+// For service comments (api/_lib/serviceComments.js): who's on a plan, and
+// its date. planBasics also proves the plan is a YA service (else 'bad plan').
+export const planRoster = planId => roster(planId)
+export async function planBasics(planId) {
+  if (!/^\d+$/.test(String(planId))) throw new Error('bad plan')
+  const r = await pcoFetch(`${base()}/plans/${planId}?include=plan_times`).catch(() => null)
+  const plan = r?.data
+  if (!plan?.id) throw new Error('bad plan')
+  return {
+    id: String(plan.id),
+    ...mainTime(timesFor(plan, r.included || []), plan.attributes?.sort_date),
+    title: plan.attributes?.title || plan.attributes?.series_title || '',
+  }
+}
+
 // Open spots. Reading these needs Scheduler permission in Services; without
 // it the list just shows no open spots rather than failing the whole page.
 async function neededPositions(planId) {

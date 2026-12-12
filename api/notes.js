@@ -1,10 +1,11 @@
-import { requireAuth } from './_lib/auth.js'
+import { requireAuth, isAdmin } from './_lib/auth.js'
 import { pcoFetch, FIELD } from './_lib/pco.js'
 import { personHistory } from './_lib/cards.js'
 import { visitEvents } from './_lib/visits.js'
 import { checkMentions, notifyMentions, recordUnreadMentions, recordCrewNote, pushRecipients } from './_lib/mentions.js'
 import { loadLeaders } from './_lib/texting.js'
-import { storeReady, kvRead, kvWrite, unreadMentions, markMentionsRead } from './_lib/push.js'
+import { storeReady, kvRead, kvWrite, unreadMentions, markMentionsRead, markPlanRead } from './_lib/push.js'
+import { listComments, addComment, editComment, deleteComment, likeComment, purgeServiceComments } from './_lib/serviceComments.js'
 import { MINISTRY } from '../ministry.config.js'
 
 // Texting up to 25 leaders one by one can take a few seconds.
@@ -43,6 +44,54 @@ function parseNote(raw) {
   return { author, body, followup }
 }
 
+// ── Comments on services (the Comments tab; api/_lib/serviceComments.js) ──
+// GET  /api/notes?plan=<id>                          → { comments, canModerate }
+// POST { action: 'svc-comment', planId, body, itemId?, itemTitle?, parentId?, mentions? }
+//        mentions: [{ type: 'person', id } | { type: 'team', teamId }] → { comment, notified }
+// POST { action: 'svc-edit',   planId, commentId, body }    → { comment }   (your own)
+// POST { action: 'svc-delete', planId, commentId }          → { deleted: [ids] } (yours; admins any)
+// POST { action: 'svc-like',   planId, commentId, like }    → { comment }
+// POST { action: 'svc-read',   planId }                     → what's still unread for you
+// POST { action: 'svc-purge', confirm? }  admins only: without confirm, counts what a bulk
+//        delete would remove; with confirm: 'DELETE ALL SERVICE COMMENTS', deletes it all.
+// Returns undefined when the request isn't one of these.
+const PURGE_PHRASE = 'DELETE ALL SERVICE COMMENTS'
+async function serviceComments(req, res, user) {
+  const b = req.body || {}
+  const admin = isAdmin(user)
+  const isSvc = (req.method === 'GET' && req.query?.plan) || (req.method === 'POST' && /^svc-/.test(String(b.action || '')))
+  if (!isSvc) return undefined
+  try {
+    if (req.method === 'GET') {
+      res.setHeader('Cache-Control', 'private, no-store')
+      return res.json({ comments: await listComments(String(req.query.plan), user, admin), canModerate: admin })
+    }
+    if (!/^\d+$/.test(String(b.planId)) && b.action !== 'svc-purge') return res.status(400).json({ error: 'Bad service id' })
+    switch (b.action) {
+      case 'svc-comment':
+        return res.json(await addComment(user, String(b.planId), b))
+      case 'svc-edit':
+        return res.json({ comment: await editComment(user, String(b.planId), b.commentId, b.body) })
+      case 'svc-delete':
+        return res.json({ deleted: await deleteComment(user, String(b.planId), b.commentId, admin) })
+      case 'svc-like':
+        return res.json({ comment: await likeComment(user, String(b.planId), b.commentId, b.like !== false) })
+      case 'svc-read':
+        return res.json(await markPlanRead(String(user.id), String(b.planId)))
+      case 'svc-purge':
+        if (!admin) return res.status(403).json({ error: 'Only Toolkit admins can bulk delete comments.' })
+        return res.json(await purgeServiceComments({ dryRun: b.confirm !== PURGE_PHRASE }))
+      default:
+        return res.status(400).json({ error: 'Unknown action' })
+    }
+  } catch (err) {
+    if (err.status) return res.status(err.status).json({ error: err.message })
+    if (err.message === 'bad plan') return res.status(400).json({ error: 'Bad service id' })
+    console.error('service comments error:', err)
+    return res.status(500).json({ error: "Couldn't save the comment. Try again." })
+  }
+}
+
 export default async function handler(req, res) {
   // Viewers may post notes (and @mention individual leaders, not whole crews);
   // every other change stays refused.
@@ -50,15 +99,22 @@ export default async function handler(req, res) {
   if (!user) return
 
   try {
-    const catId = await getYANoteCategoryId()
+    // Comments on services live in the Toolkit's own store, not Planning
+    // Center, so they're handled before the notes category lookup.
+    const svc = await serviceComments(req, res, user)
+    if (svc !== undefined) return svc
 
-    // ── My unread mentions and crew notes (Home + icon badge) ─
-    // GET /api/notes?mentions=1 → [{ kind?, noteId, personId, guest, author, quote, at, count? }]
-    //   mentions (no kind) and crew notes (kind: 'comment'); see docs/needs-you.md
+    // ── My unread mentions, crew notes and service comments (Home + icon badge) ─
+    // GET /api/notes?mentions=1 → [{ kind?, noteId, personId?, planId?, author, quote, at, count? }]
+    //   mentions (no kind), crew notes (kind: 'comment'), service comment
+    //   mentions/replies ('svc-mention') and new service comments ('svc-comment');
+    //   see docs/needs-you.md
     if (req.method === 'GET' && req.query?.mentions) {
       res.setHeader('Cache-Control', 'private, no-store')
       return res.json(await unreadMentions(String(user.id)))
     }
+
+    const catId = await getYANoteCategoryId()
 
     // ── List notes for a person ───────────────────────────────
     if (req.method === 'GET') {

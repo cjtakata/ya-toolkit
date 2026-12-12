@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
-import { ChevronLeft, ChevronRight, RefreshCw, CalendarX, Plus } from 'lucide-react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { ChevronLeft, ChevronRight, RefreshCw, CalendarX, Plus, MessageCircle } from 'lucide-react'
 import usePullToSearch from './usePullToSearch.jsx'
 import useAutoRefresh from './useAutoRefresh.js'
 import UpdatedLine from './UpdatedLine.jsx'
@@ -9,6 +9,8 @@ import Avatar from './Avatar.jsx'
 import ItemSheet from './ServiceItemSheet.jsx'
 import useDragOrder from './useDragOrder.js'
 import SpotSheet from './ServiceSpotSheet.jsx'
+import CommentsView from './ServiceComments.jsx'
+import { commentTargets, itemCounts } from './serviceComments.js'
 import { weekdayOf, monthOf, dayOf, dateTitle, timeOf, shortTime, minutes, listOf } from './servicesFormat.js'
 
 // Services tab (from Planning Center Services):
@@ -22,7 +24,11 @@ import { weekdayOf, monthOf, dayOf, dateTitle, timeOf, shortTime, minutes, listO
 //   their profile sheet like anywhere else in the app. Open spots show inside
 //   their team; Services schedulers get Add on each one, which opens a sheet
 //   to pick someone and ask them (ServiceSpotSheet.jsx), with Undo.
-// Data: /api/meta?services=1 (or =past) and /api/meta?plan=<id> (api/_lib/services.js).
+//   A third tab, Comments (ServiceComments.jsx), holds the leaders' and
+//   team's comments on the service, kept in the Toolkit only. Items with
+//   comments show a count in the order, and their sheet lists them.
+// Data: /api/meta?services=1 (or =past) and /api/meta?plan=<id> (api/_lib/services.js);
+// comments from /api/notes?plan=<id> (api/_lib/serviceComments.js).
 // Both keep themselves up to date while shown (useAutoRefresh.js): quietly,
 // swapping in only what changed, and never while a sheet or Undo is up.
 
@@ -38,7 +44,8 @@ async function getJson(url) {
   return data
 }
 
-export default function ServicesTab({ active, serviceId, view = 'order', onOpenService, onBack, onView, onOpenPerson, onPullSearch, profileButton, currentUserId, onAnswered }) {
+export default function ServicesTab({ active, serviceId, view = 'order', onOpenService, onBack, onView, onOpenPerson, onPullSearch, profileButton, currentUserId, onAnswered,
+  currentUser = '', viewOnly = false, leaders = [], unread = [], onCommentsRead }) {
   // Upcoming | Past. Each list loads the first time it's shown, then stays.
   const [when, setWhen]   = useState('upcoming')
   const [lists, setLists] = useState({ upcoming: null, past: null })
@@ -112,7 +119,8 @@ export default function ServicesTab({ active, serviceId, view = 'order', onOpenS
           <ServicePage key={pageId} id={pageId} active={active && serviceId === pageId}
             summary={summary} view={pageView} onView={onView} onBack={onBack}
             onOpenPerson={onOpenPerson} onPullSearch={onPullSearch} profileButton={profileButton}
-            currentUserId={currentUserId}
+            currentUserId={currentUserId} currentUser={currentUser} viewOnly={viewOnly} leaders={leaders}
+            unread={unread} onCommentsRead={onCommentsRead}
             onAnswered={() => { onAnswered?.(); loadList('upcoming', true).catch(() => {}) }} />
         </div>
       )}
@@ -194,7 +202,17 @@ function ServiceRow({ s, past, onOpen }) {
   )
 }
 
-function ServicePage({ id, active, summary, view, onView, onBack, onOpenPerson, onPullSearch, profileButton, currentUserId, onAnswered }) {
+async function sendComment(body) {
+  const r = await fetch('/api/notes', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+  const data = await r.json().catch(() => ({}))
+  if (!r.ok) throw new Error(data.error || "Couldn't save the comment. Try again.")
+  return data
+}
+
+const TAB_LABEL = { order: 'Order', team: 'Team', comments: 'Comments' }
+
+function ServicePage({ id, active, summary, view, onView, onBack, onOpenPerson, onPullSearch, profileButton, currentUserId, onAnswered,
+  currentUser, viewOnly, leaders, unread, onCommentsRead }) {
   const [plan, setPlan] = useState(null)
   const [error, setError] = useState('')
   const [planAt, setPlanAt] = useState(null)
@@ -205,6 +223,52 @@ function ServicePage({ id, active, summary, view, onView, onBack, onOpenPerson, 
       .catch(e => { if (!quiet) setError(e.message); throw e }), [id])
   useEffect(() => { load().catch(() => {}) }, [load])
   const ptr = usePullToSearch(onPullSearch)
+
+  // Comments on this service (the Comments tab, item counts, item sheets).
+  const [comments, setComments] = useState(null)
+  const [commentsErr, setCommentsErr] = useState('')
+  const loadComments = useCallback((quiet = false) =>
+    fetch(`/api/notes?plan=${id}`)
+      .then(async r => { const d = await r.json().catch(() => ({})); if (!r.ok) throw new Error(d.error || "Couldn't load comments."); return d })
+      .then(d => { setComments(prev => keepSame(prev, Array.isArray(d.comments) ? d.comments : [])); setCommentsErr('') })
+      .catch(e => { if (!quiet) setCommentsErr(e.message); throw e }), [id])
+  useEffect(() => { loadComments().catch(() => {}) }, [loadComments])
+  const postComment = async p => {
+    const data = await sendComment({ action: 'svc-comment', planId: id, ...p })
+    setComments(prev => [...(prev || []), data.comment])
+    return data
+  }
+  const editComment = async (c, body) => {
+    const { comment } = await sendComment({ action: 'svc-edit', planId: id, commentId: c.id, body })
+    setComments(prev => (prev || []).map(x => (x.id === comment.id ? comment : x)))
+  }
+  const deleteComment = async c => {
+    const { deleted } = await sendComment({ action: 'svc-delete', planId: id, commentId: c.id })
+    const gone = new Set(deleted || [c.id])
+    setComments(prev => (prev || []).filter(x => !gone.has(x.id)))
+  }
+  // Like / unlike shows right away, and goes back if saving fails.
+  const likeComment = async c => {
+    const like = !c.likedByMe
+    const swap = next => setComments(prev => (prev || []).map(x => (x.id === c.id ? { ...x, ...next } : x)))
+    swap({ likedByMe: like, likes: like ? [...(c.likes || []).filter(n => n !== currentUser), currentUser] : (c.likes || []).filter(n => n !== currentUser) })
+    try { swap((await sendComment({ action: 'svc-like', planId: id, commentId: c.id, like })).comment) }
+    catch { swap({ likedByMe: c.likedByMe, likes: c.likes }) }
+  }
+  const targets = useMemo(() => commentTargets(plan, leaders, { viewOnly }), [plan, leaders, viewOnly])
+  const counts = useMemo(() => itemCounts(comments || []), [comments])
+
+  // Opening the Comments tab reads this service's mentions, replies and new comments.
+  const unreadHere = (unread || []).filter(u => u.type === 'service-comment' && String(u.planId) === String(id))
+  const reading = useRef(false)
+  useEffect(() => {
+    if (!active || view !== 'comments' || !unreadHere.length || reading.current) return
+    reading.current = true
+    sendComment({ action: 'svc-read', planId: id })
+      .then(left => { onCommentsRead?.(left); loadComments(true).catch(() => {}) })
+      .catch(() => {})
+      .finally(() => { reading.current = false })
+  }, [active, view, unreadHere.length, id])
 
   // The item open in the sheet (or a new one being added), and the last
   // change (for Undo).
@@ -217,7 +281,7 @@ function ServicePage({ id, active, summary, view, onView, onBack, onOpenPerson, 
   // Keep the page up to date while it's on screen, but not while an item or
   // open spot sheet is up, or Undo is still on offer.
   useAutoRefresh({
-    refresh: () => load(false, true), updatedAt: planAt,
+    refresh: () => Promise.all([load(false, true), loadComments(true).catch(() => {})]), updatedAt: planAt,
     paused: !active || !!itemId || !!adding || !!spot || !!undo, kick: view,
   })
   const items = plan ? plan.sections.flatMap(sec => sec.items) : []
@@ -340,16 +404,26 @@ function ServicePage({ id, active, summary, view, onView, onBack, onOpenPerson, 
         {asked.map(a => <AskCard key={a.memberId} ask={a} onAnswer={answer} />)}
 
         <div className="range-tabs service-tabs" role="tablist" aria-label="Service">
-          {['order', 'team'].map(v => (
+          {['order', 'team', 'comments'].map(v => (
             <button key={v} role="tab" aria-selected={view === v}
               className={`range-tab${view === v ? ' active' : ''}`} onClick={() => onView(v)}>
-              {v === 'order' ? 'Order' : 'Team'}
+              {TAB_LABEL[v]}
+              {v === 'comments' && comments?.length > 0 && (
+                <span className={`tab-count${unreadHere.length ? ' tab-count-new' : ''}`}
+                  aria-label={unreadHere.length ? `${comments.length}, new ones waiting` : String(comments.length)}>{comments.length}</span>
+              )}
             </button>
           ))}
         </div>
 
         <div className="service-content">
-          {error ? (
+          {view === 'comments' ? (
+            <CommentsView comments={comments} error={commentsErr} onRetry={() => loadComments().catch(() => {})}
+              targets={targets} items={items.map(it => ({ id: it.id, title: it.title }))}
+              currentUser={currentUser} currentUserId={currentUserId}
+              onPost={postComment} onEdit={editComment} onDelete={deleteComment} onLike={likeComment}
+              onOpenItem={itemId => { if (items.some(it => it.id === itemId)) setItemId(itemId) }} />
+          ) : error ? (
             <div className="home-error">
               {error}
               <button className="home-link" onClick={() => load(true).catch(() => {})}><RefreshCw size={13} /> Try again</button>
@@ -359,7 +433,7 @@ function ServicePage({ id, active, summary, view, onView, onBack, onOpenPerson, 
           ) : view === 'team' ? (
             <TeamView plan={plan} onOpenPerson={onOpenPerson} currentUserId={currentUserId} onAddToSpot={setSpot} />
           ) : (
-            <OrderView plan={plan} onOpenItem={setItemId} onReorder={reorder}
+            <OrderView plan={plan} onOpenItem={setItemId} onReorder={reorder} commentCounts={counts}
               onAdd={() => { const last = items[items.length - 1]; setAdding({ afterId: last?.id || null, afterTitle: last?.title || '' }) }} />
           )}
         </div>
@@ -367,7 +441,9 @@ function ServicePage({ id, active, summary, view, onView, onBack, onOpenPerson, 
       <ItemSheet item={openItem} plan={plan} canEdit={!!plan?.canEdit}
         onClose={closeSheet} onSave={saveItem} onSaved={onSaved}
         onDelete={deleteItem} onDeleted={onDeleted}
-        onAddBelow={it => { setItemId(null); setAdding({ afterId: it.id, afterTitle: it.title }) }} />
+        onAddBelow={it => { setItemId(null); setAdding({ afterId: it.id, afterTitle: it.title }) }}
+        comments={comments || []} commentTargets={targets} currentUser={currentUser} currentUserId={currentUserId}
+        onPostComment={postComment} onEditComment={editComment} onDeleteComment={deleteComment} onLikeComment={likeComment} />
       <SpotSheet spot={spot} plan={plan} onClose={() => setSpot(null)} onScheduled={onScheduled} />
       {undo && (
         <div className="service-toast" role="status">
@@ -425,7 +501,7 @@ function AskCard({ ask, onAnswer }) {
   )
 }
 
-function OrderView({ plan, onOpenItem, onAdd, onReorder }) {
+function OrderView({ plan, onOpenItem, onAdd, onReorder, commentCounts = {} }) {
   const editing = !!(plan.canEdit && plan.canViewOrder)
   const order = (plan.order || []).map(o => o.id)
   const canMove = editing && !!onReorder && (plan.order || []).filter(o => o.type !== 'header').length > 1
@@ -449,14 +525,14 @@ function OrderView({ plan, onOpenItem, onAdd, onReorder }) {
           <h2>{sec.title || 'Order'}{first ? ` · ${timeOf(first.at)}` : ''}</h2>
         </div>
         <div className="home-list">
-          {sec.items.map(it => <OrderItem key={it.id} it={it} timed={timed} movable={canMove} onOpen={() => onOpenItem(it.id)} />)}
+          {sec.items.map(it => <OrderItem key={it.id} it={it} timed={timed} movable={canMove} comments={commentCounts[it.id] || 0} onOpen={() => onOpenItem(it.id)} />)}
         </div>
       </section>
     )
   })}{add}</div>
 }
 
-function OrderItem({ it, timed, movable, onOpen }) {
+function OrderItem({ it, timed, movable, comments = 0, onOpen }) {
   const song = it.type === 'song'
   const detail = song ? [it.key && `Key of ${it.key}`, it.arrangement].filter(Boolean).join(' · ') : ''
   const len = minutes(it.length)
@@ -469,7 +545,12 @@ function OrderItem({ it, timed, movable, onOpen }) {
         {detail && <span className="order-detail">{detail}</span>}
         {it.note && <span className="order-note">{it.note}</span>}
       </span>
-      {len && <span className="order-len">{len}</span>}
+      {(len || comments > 0) && (
+        <span className="order-side">
+          {len && <span className="order-len">{len}</span>}
+          {comments > 0 && <span className="order-comments" aria-label={`${comments} ${comments === 1 ? 'comment' : 'comments'}`}><MessageCircle size={12} strokeWidth={2.4} />{comments}</span>}
+        </span>
+      )}
     </button>
   )
 }
