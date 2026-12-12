@@ -1,7 +1,7 @@
 import { requireAuth, isAdmin } from './_lib/auth.js'
 import { askedNow } from './_lib/serveAsks.js'
 import { getFieldOptions, FIELD } from './_lib/pco.js'
-import { upcomingServices, serviceDetail, canEditServices, canScheduleServices, updateItem, addItem, deleteItem, spotCandidates, schedulePerson, unschedulePerson, answerAsk } from './_lib/services.js'
+import { upcomingServices, serviceDetail, canEditServices, canScheduleServices, updateItem, addItem, deleteItem, reorderItems, spotCandidates, schedulePerson, unschedulePerson, answerAsk } from './_lib/services.js'
 
 // GET /api/meta → the Crew and YA Status options, straight from PCO, so the
 // pickers always match what /api/person will accept.
@@ -15,7 +15,8 @@ import { upcomingServices, serviceDetail, canEditServices, canScheduleServices, 
 //   title, length, notes and Person note
 // POST   /api/meta?plan=<id>  { fields, afterId } → add an item below afterId (or at the end)
 // DELETE /api/meta?plan=<id>&item=<id>  { before } → remove one item
-//   (all three for Services editors only; see canEditServices)
+// PUT    /api/meta?plan=<id>  { ids, before } → put the items in a new order
+//   (all four for Services editors only; see canEditServices)
 // GET    /api/meta?plan=<id>&team=<id>&position=<name> → who could fill that open spot
 // POST   /api/meta?plan=<id>&schedule=1  { teamId, position, personId, sendNow, note } → ask them
 //   (with sendNow, they also get a push if they have the Toolkit's notifications on)
@@ -44,7 +45,7 @@ export default async function handler(req, res) {
     return scheduleSpot(req, res, user, String(plan), { team, position, member })
   }
   if (plan && (req.method === 'PATCH' || req.method === 'DELETE') && item) return changeOrder(req, res, user, String(plan), String(item))
-  if (plan && req.method === 'POST' && !item) return changeOrder(req, res, user, String(plan), null)
+  if (plan && (req.method === 'POST' || req.method === 'PUT') && !item) return changeOrder(req, res, user, String(plan), null)
   if (req.method !== 'GET') return res.status(405).json({ error: 'Not allowed' })
   if (services || plan) {
     res.setHeader('Cache-Control', 'private, no-store')
@@ -75,8 +76,8 @@ export default async function handler(req, res) {
   }
 }
 
-// Change one service order item from the Toolkit's item sheet: save (PATCH),
-// add (POST) or remove (DELETE).
+// Change the service order from the Toolkit: save one item (PATCH), add one
+// (POST), remove one (DELETE) or move items (PUT, the whole order).
 async function changeOrder(req, res, user, plan, item) {
   res.setHeader('Cache-Control', 'private, no-store')
   if (!(await canEditServices(user, isAdmin(user)))) {
@@ -84,7 +85,9 @@ async function changeOrder(req, res, user, plan, item) {
   }
   const body = typeof req.body === 'string' ? (() => { try { return JSON.parse(req.body) } catch { return {} } })() : (req.body || {})
   try {
-    const out = req.method === 'POST'
+    const out = req.method === 'PUT'
+      ? await reorderItems(plan, body.ids, body.before || null)
+      : req.method === 'POST'
       ? await addItem(plan, body.fields || {}, body.afterId ?? null)
       : req.method === 'DELETE'
         ? await deleteItem(plan, item, body.before || null)
@@ -93,9 +96,11 @@ async function changeOrder(req, res, user, plan, item) {
     return res.json({ ok: true, ...out })
   } catch (err) {
     console.error(`meta.js ${req.method} item error:`, err)
-    if (err.message === 'changed') return res.status(409).json({ error: 'Someone changed this item in Planning Center since you opened it. Here is the newer version.' })
+    if (err.message === 'changed') return res.status(409).json({ error: req.method === 'PUT'
+      ? 'Someone changed this order in Planning Center since you opened it. Here is the newer version.'
+      : 'Someone changed this item in Planning Center since you opened it. Here is the newer version.' })
     if (err.message === 'needs title') return res.status(400).json({ error: 'Give the item a title.' })
-    if (err.message === 'bad item' || err.message === 'bad length') return res.status(400).json({ error: "That item can't be changed here." })
+    if (err.message === 'bad item' || err.message === 'bad length' || err.message === 'bad order') return res.status(400).json({ error: "That item can't be changed here." })
     if (/^PCO 40[13]/.test(err.message)) return res.status(502).json({ error: "Planning Center didn't let the Toolkit change this service." })
     return res.status(500).json({ error: "Couldn't save to Planning Center. Pull down to see what's there now." })
   }

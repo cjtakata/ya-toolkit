@@ -1,9 +1,9 @@
-// Editing, adding and deleting service order items (api/_lib/services.js):
-// updateItem, addItem, deleteItem and canEditServices, against a stubbed fetch. Nothing reaches Planning Center.
+// Editing, adding, deleting and moving service order items (api/_lib/services.js):
+// updateItem, addItem, deleteItem, reorderItems and canEditServices, against a stubbed fetch. Nothing reaches Planning Center.
 // Run: npm test
 import { test, beforeEach } from 'node:test'
 import assert from 'node:assert/strict'
-import { updateItem, canEditServices, itemNotesOf, addItem, deleteItem } from '../api/_lib/services.js'
+import { updateItem, canEditServices, itemNotesOf, addItem, deleteItem, reorderItems } from '../api/_lib/services.js'
 
 let calls, routes
 beforeEach(() => {
@@ -151,4 +151,39 @@ test('delete: removes the item, but not a header or one that changed', async () 
   routes = []
   await assert.rejects(deleteItem('1', '9', { title: 'Welcome' }), /changed/)   // already gone (404)
   assert.equal(writes().length, 0)
+})
+
+const planItems = ids => ({ data: ids.map((id, n) => ({ id, type: 'Item', attributes: { sequence: n + 1 } })), links: {} })
+const ITEMS = /\/plans\/1\/items\?per_page=100$/
+
+test('move: sends every item id, headers included, in the new order', async () => {
+  on('GET', ITEMS, planItems(['10', '11', '12', '13']))
+  on('POST', /\/plans\/1\/item_reorder$/, { data: [] })
+  const out = await reorderItems('1', ['10', '12', '11', '13'], ['10', '11', '12', '13'])
+  assert.deepEqual(out, { moved: true })
+  assert.equal(writes().length, 1)
+  assert.deepEqual(writes()[0].body.data.attributes.sequence, ['10', '12', '11', '13'])
+})
+
+test('move: refuses when the order changed since the app loaded it, or the list is off', async () => {
+  on('GET', ITEMS, planItems(['10', '11', '12']))
+  await assert.rejects(reorderItems('1', ['11', '10', '12'], ['11', '10', '12']), /changed/)
+  await assert.rejects(reorderItems('1', ['11', '10'], ['10', '11', '12']), /changed/)
+  await assert.rejects(reorderItems('1', ['11', '11', '12'], ['10', '11', '12']), /changed/)
+  await assert.rejects(reorderItems('1', ['11', '10', '99'], ['10', '11', '12']), /changed/)
+  await assert.rejects(reorderItems('1', ['11', 'x', '12'], ['10', '11', '12']), /bad order/)
+  await assert.rejects(reorderItems('1', [], []), /bad order/)
+  assert.equal(writes().length, 0)
+})
+
+test('move: nothing is sent when the order is the same; Undo puts the old order back', async () => {
+  on('GET', ITEMS, planItems(['10', '11', '12']))
+  on('POST', /\/plans\/1\/item_reorder$/, { data: [] })
+  assert.deepEqual(await reorderItems('1', ['10', '11', '12'], ['10', '11', '12']), { moved: false })
+  assert.equal(writes().length, 0)
+  routes.length = 0
+  on('GET', ITEMS, planItems(['11', '10', '12']))
+  on('POST', /\/plans\/1\/item_reorder$/, { data: [] })
+  await reorderItems('1', ['10', '11', '12'], ['11', '10', '12'])
+  assert.deepEqual(writes()[0].body.data.attributes.sequence, ['10', '11', '12'])
 })

@@ -33,6 +33,7 @@ export default function usePullToSearch(onSearch) {
     }
     function move(e) {
       if (s.startY == null) return
+      if (e.defaultPrevented) { s.startY = null; return }   // someone else has this touch (dragging an item)
       const dy = e.touches[0].clientY - s.startY
       if (dy <= 0 || el.scrollTop > 0) { if (s.pull) { s.pull = 0; setPull(0) } return }
       // A sideways drag is a swipe between tabs (useSwipeTabs), not a pull.

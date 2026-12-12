@@ -1742,3 +1742,16 @@ button.spot-person:active { background: var(--bg); }
 .ask-btn-accept:not(:disabled):hover { background: var(--primary-hover); }
 .ask-btn-decline { background: var(--red-ink); border-color: var(--red-ink); color: #fff; }
 .ask-card-error { margin: 0; font-size: 13px; color: var(--red-ink); }
+
+/* ── Moving an order item: press, hold and drag (useDragOrder.js) ── */
+.order-movable .order-item { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
+.order-view .order-item, .order-view .home-section-head { position: relative; }
+.order-item.dragging {
+  z-index: 10; background: var(--surface); box-shadow: 0 8px 24px rgba(0, 0, 0, .18);
+  transition: box-shadow .15s ease; cursor: grabbing;
+}
+.order-dragging, .order-dragging * { cursor: grabbing; }
+.order-saving { pointer-events: none; }
+.order-saving .order-item, .order-saving .home-section-head { opacity: .7; }
+.order-hint { margin: 14px 4px 0; font-size: var(--fs-footnote); color: var(--muted); text-align: center; }
+.order-hint + .order-add { margin-top: 10px; }

@@ -7,6 +7,7 @@ import { keepSame } from './freshness.js'
 import useSwipeBack from './useSwipeBack.js'
 import Avatar from './Avatar.jsx'
 import ItemSheet from './ServiceItemSheet.jsx'
+import useDragOrder from './useDragOrder.js'
 import SpotSheet from './ServiceSpotSheet.jsx'
 import { weekdayOf, monthOf, dayOf, dateTitle, timeOf, shortTime, minutes, listOf } from './servicesFormat.js'
 
@@ -14,8 +15,9 @@ import { weekdayOf, monthOf, dayOf, dateTitle, timeOf, shortTime, minutes, listO
 //   the list of upcoming (or the last 10 past) YA services, and a full page for one service with
 //   Order and Team tabs. Tapping an order item opens it in a sheet; Services
 //   editors can edit its details there (ServiceItemSheet.jsx), with Undo, add
-//   a new item below it or at the end of the order, and delete it (after a
-//   confirm, since Planning Center can't bring it back). The page replaces the list inside this tab, so the
+//   a new item below it or at the end of the order, delete it (after a
+//   confirm, since Planning Center can't bring it back), and move one by
+//   pressing and holding it, then dragging it (useDragOrder.js), with Undo. The page replaces the list inside this tab, so the
 //   tab bar stays, and "< Services" goes back. Tapping someone on Team opens
 //   their profile sheet like anywhere else in the app. Open spots show inside
 //   their team; Services schedulers get Add on each one, which opens a sheet
@@ -218,6 +220,18 @@ function ServicePage({ id, active, summary, view, onView, onBack, onOpenPerson, 
     ? { id: `new:${adding.afterId || 'end'}`, isNew: true, type: 'item', title: '', length: 0, note: '', person: '', at: null, ...adding }
     : items.find(it => it.id === itemId) || null
   const closeSheet = () => { setItemId(null); setAdding(null) }
+  // Moving an item: OrderView's long-press drag hands over the new order
+  // (every item id, headers included). One write, then Undo puts it back.
+  const reorder = async (ids, before, movedId) => {
+    const title = plan?.order?.find(o => o.id === movedId)?.title || 'item'
+    try {
+      await send('PUT', null, { ids, before })
+      showToast({ kind: 'move', itemId: 'order', back: before, current: ids, text: `Moved ${title}` })
+    } catch (e) {
+      showToast({ kind: 'note', text: e.message }, 6000)
+      throw e
+    }
+  }
 
   // One write to Planning Center through /api/meta; the page reloads after.
   const send = async (method, itemPart, body) => {
@@ -271,7 +285,8 @@ function ServicePage({ id, active, summary, view, onView, onBack, onOpenPerson, 
     clearTimeout(undoTimer.current)
     setUndo(u => ({ ...u, busy: true }))
     try {
-      if (undo.kind === 'schedule') await unschedule(undo.memberId)
+      if (undo.kind === 'move') await send('PUT', null, { ids: undo.back, before: undo.current })
+      else if (undo.kind === 'schedule') await unschedule(undo.memberId)
       else if (undo.kind === 'add') await send('DELETE', undo.itemId, { before: { title: undo.title } })
       else await send('PATCH', undo.itemId, { changes: undo.back, before: undo.current })
       setUndo(null)
@@ -339,7 +354,7 @@ function ServicePage({ id, active, summary, view, onView, onBack, onOpenPerson, 
           ) : view === 'team' ? (
             <TeamView plan={plan} onOpenPerson={onOpenPerson} currentUserId={currentUserId} onAddToSpot={setSpot} />
           ) : (
-            <OrderView plan={plan} onOpenItem={setItemId}
+            <OrderView plan={plan} onOpenItem={setItemId} onReorder={reorder}
               onAdd={() => { const last = items[items.length - 1]; setAdding({ afterId: last?.id || null, afterTitle: last?.title || '' }) }} />
           )}
         </div>
@@ -405,38 +420,44 @@ function AskCard({ ask, onAnswer }) {
   )
 }
 
-function OrderView({ plan, onOpenItem, onAdd }) {
-  const add = plan.canEdit && plan.canViewOrder && (
+function OrderView({ plan, onOpenItem, onAdd, onReorder }) {
+  const editing = !!(plan.canEdit && plan.canViewOrder)
+  const order = (plan.order || []).map(o => o.id)
+  const canMove = editing && !!onReorder && (plan.order || []).filter(o => o.type !== 'header').length > 1
+  const dragRef = useDragOrder({ enabled: canMove, order, onDrop: onReorder })
+  const add = editing && <>
+    {canMove && <p className="order-hint">Press and hold an item to drag it somewhere else.</p>}
     <button className="order-add" onClick={onAdd}><Plus size={17} strokeWidth={2.4} />Add item</button>
-  )
+  </>
   if (!plan.canViewOrder || !plan.sections.length) {
     return <>
       <div className="home-empty home-empty-quiet"><div><span>No order of service for this one yet.</span></div></div>
       {add}
     </>
   }
-  return <>{plan.sections.map((sec, i) => {
+  return <div ref={dragRef} className={`order-view${canMove ? ' order-movable' : ''}`}>{plan.sections.map((sec, i) => {
     const timed = sec.items.some(it => it.at)
     const first = sec.items.find(it => it.at)
     return (
       <section className="service-section" key={i}>
-        <div className="home-section-head">
+        <div className="home-section-head" data-order-id={sec.id || ''}>
           <h2>{sec.title || 'Order'}{first ? ` · ${timeOf(first.at)}` : ''}</h2>
         </div>
         <div className="home-list">
-          {sec.items.map(it => <OrderItem key={it.id} it={it} timed={timed} onOpen={() => onOpenItem(it.id)} />)}
+          {sec.items.map(it => <OrderItem key={it.id} it={it} timed={timed} movable={canMove} onOpen={() => onOpenItem(it.id)} />)}
         </div>
       </section>
     )
-  })}{add}</>
+  })}{add}</div>
 }
 
-function OrderItem({ it, timed, onOpen }) {
+function OrderItem({ it, timed, movable, onOpen }) {
   const song = it.type === 'song'
   const detail = song ? [it.key && `Key of ${it.key}`, it.arrangement].filter(Boolean).join(' · ') : ''
   const len = minutes(it.length)
   return (
-    <button className={`order-item${song ? ' order-song' : ''}`} onClick={onOpen}>
+    <button className={`order-item${song ? ' order-song' : ''}`} onClick={onOpen}
+      data-order-id={it.id} data-drag-id={movable ? it.id : undefined}>
       {timed && <span className="order-time">{shortTime(it.at)}</span>}
       <span className="order-main">
         <span className="order-title">{it.title}</span>
