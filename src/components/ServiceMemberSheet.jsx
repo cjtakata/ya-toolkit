@@ -1,0 +1,155 @@
+import { useEffect, useState } from 'react'
+import { ChevronRight } from 'lucide-react'
+import Sheet from './Sheet.jsx'
+import Avatar from './Avatar.jsx'
+import { dateTitle, stampOf } from './servicesFormat.js'
+
+// One person's request to serve, opened by tapping them on a service's Team tab:
+// their team and position, their answer (Not sent, Waiting, Confirmed or
+// Declined), when they were asked, when Planning Center sent it and when they
+// answered, and who scheduled them. The request's note and a decline's reason
+// show to Services schedulers and the person themselves (the server leaves
+// them out for everyone else).
+//   Bump (Services schedulers, a sent request still waiting): one more push
+//   asking them to answer. At most once every 12 hours per request, not in
+//   quiet hours, and only to people with the Toolkit's notifications on.
+//   View profile closes this sheet and opens their person sheet.
+// Data: the plan's team (GET /api/meta?plan=), and
+// GET / POST /api/meta?plan=&member=&bump=1 (api/_lib/serveAsks.js).
+
+const firstName = name => String(name || '').trim().split(/\s+/)[0] || 'them'
+const ANSWER = {
+  notsent: ['Not sent yet', 'Penciled in. Planning Center holds the request until someone sends it there.'],
+  waiting: ['Waiting for an answer', ''],
+  confirmed: ['Confirmed', ''],
+  declined: ['Declined', ''],
+}
+const CHIP = { notsent: 'Not sent', waiting: 'Waiting', confirmed: 'Confirmed', declined: 'Declined' }
+const OPEN_AFTER_MS = 320   // let this sheet slide away before the profile opens (never two sheets)
+
+export default function MemberSheet({ member, plan, currentUserId, onClose, onOpenPerson }) {
+  // Keep the last person while the sheet slides down.
+  const [shown, setShown] = useState(member)
+  useEffect(() => { if (member) setShown(member) }, [member])
+  const m = member || shown
+
+  const [bump, setBump] = useState(null)       // GET answer: { can, why, message, lastAt, nextAt, by }
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const [done, setDone] = useState('')
+
+  const status = m ? (m.notSent ? 'notsent' : m.status) : ''
+  const me = m && String(m.personId) === String(currentUserId)
+  const past = plan?.startsAt && new Date(plan.startsAt) < new Date()
+  const canBump = !!(member && plan?.canSchedule && status === 'waiting' && m.personId && !me && !past)
+
+  useEffect(() => {
+    setBump(null); setBusy(false); setError(''); setDone('')
+    if (!canBump) return
+    let gone = false
+    fetch(`/api/meta?plan=${plan.id}&member=${member.id}&bump=1`)
+      .then(async r => {
+        const data = await r.json().catch(() => ({}))
+        if (!r.ok) throw new Error(data.error || "Couldn't check whether they can be bumped.")
+        if (!gone) setBump(data)
+      })
+      .catch(e => { if (!gone) setError(e.message) })
+    return () => { gone = true }
+  }, [member?.id, canBump])
+
+  const sendBump = async () => {
+    if (busy) return
+    setBusy(true); setError('')
+    try {
+      const r = await fetch(`/api/meta?plan=${plan.id}&member=${member.id}&bump=1`, { method: 'POST' })
+      const data = await r.json().catch(() => ({}))
+      if (!r.ok) throw new Error(data.error || "Couldn't send the bump.")
+      setBump({ can: false, why: 'too-soon', lastAt: data.lastAt, nextAt: data.nextAt, by: data.by })
+      setDone(data.reached ? `Bumped ${firstName(m.name)}. They got a push asking for an answer.`
+        : `Tried to bump ${firstName(m.name)}, but the push didn't reach their phone.`)
+    } catch (e) {
+      setError(e.message)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const openProfile = () => {
+    const person = plan?.people?.[m.personId]
+    const id = m.personId
+    onClose()
+    setTimeout(() => onOpenPerson(id, person), OPEN_AFTER_MS)
+  }
+
+  if (!m) return <Sheet open={false} onClose={onClose} />
+  const person = plan?.people?.[m.personId]
+  const [answer, answerWhy] = ANSWER[status] || ANSWER.waiting
+  const first = firstName(m.name)
+  const facts = [
+    ['Answer', answer],
+    m.askedAt && ['Scheduled', stampOf(m.askedAt)],
+    status !== 'notsent' && m.sentAt && ['Request sent', stampOf(m.sentAt)],
+    m.answeredAt && [status === 'declined' ? 'Declined' : 'Confirmed', stampOf(m.answeredAt)],
+    m.askedBy && ['Scheduled by', m.askedBy],
+  ].filter(Boolean)
+
+  return (
+    <Sheet open={!!member} title={null} onClose={onClose}>
+      <div className="item-sheet-head" data-sheet-handle>
+        <span className="item-sheet-btn-space" />
+        <span className="item-sheet-title">Request to serve</span>
+        <button className="item-sheet-btn bold" onClick={onClose}>Done</button>
+      </div>
+      <div className="item-sheet-body">
+        <div className="spot-who">
+          <Avatar person={{ name: m.name, avatar: person?.avatar }} className="avatar spot-who-avatar" />
+          <strong>{m.name}</strong>
+          <span>{[m.team, m.position].filter(Boolean).join(' · ')}{plan?.startsAt ? ` · ${dateTitle(plan.startsAt)}` : ''}</span>
+          <span className={`service-chip chip-${status} member-chip`}>{CHIP[status]}</span>
+        </div>
+
+        <div className="item-facts">
+          {facts.map(([k, v]) => <div key={k} className="item-fact"><span>{k}</span><span>{v}</span></div>)}
+        </div>
+        {answerWhy && <p className="item-sub member-why">{answerWhy}</p>}
+
+        {m.declineReason && (
+          <div>
+            <span className="item-label">Why they declined</span>
+            <div className="item-facts member-text">{m.declineReason}</div>
+          </div>
+        )}
+        {m.note && (
+          <div>
+            <span className="item-label">Note with the request</span>
+            <div className="item-facts member-text">{m.note}</div>
+          </div>
+        )}
+
+        {canBump && (
+          <div className="member-bump">
+            {error && <div className="home-error item-sheet-error">{error}</div>}
+            {done && <p className="member-done" role="status">{done}</p>}
+            <button className="spot-ask" onClick={sendBump} disabled={busy || !bump?.can}>
+              {busy ? 'Sending…' : !bump ? 'Checking…' : `Bump ${first}`}
+            </button>
+            <p className="item-sub">
+              {!bump ? '' : bump.can
+                ? `Sends ${first} a push asking them to answer.`
+                : bump.why === 'too-soon'
+                  ? `${bump.lastAt ? `Bumped ${stampOf(bump.lastAt)}${bump.by ? ` by ${firstName(bump.by)}` : ''}. ` : ''}You can bump again ${stampOf(bump.nextAt)}.`
+                  : bump.message}
+            </p>
+          </div>
+        )}
+
+        {m.personId && (
+          <button className="member-profile" onClick={openProfile}>
+            <span>View {first}'s profile</span>
+            <ChevronRight size={16} className="service-row-chev" aria-hidden="true" />
+          </button>
+        )}
+      </div>
+    </Sheet>
+  )
+}

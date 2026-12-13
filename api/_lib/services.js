@@ -14,6 +14,7 @@
 //   openAsks() → every request waiting on an answer on the upcoming services
 //   answerAsk(planId, memberId, userId, 'accept' | 'decline', reason) → the
 //     signed-in leader answers their own request to serve
+//   bumpTarget(planId, memberId) → one waiting request, checked, for a nudge push
 //
 // The writes are these: one service order item at a time (its title, length,
 // notes (its description) and "Person" note), the order of the items, and one person at a time onto
@@ -63,6 +64,13 @@ async function roster(planId) {
       // sends it, so they haven't been asked yet.
       notSent:  m.attributes.status === 'U' && !!m.attributes.prepare_notification && !m.attributes.notification_sent_at,
       photo:    m.attributes.photo_thumbnail || null,
+      // For the person's sheet on the Team tab (ServiceMemberSheet.jsx).
+      askedAt:  m.attributes.created_at || null,
+      sentAt:   m.attributes.notification_sent_at || null,
+      answeredAt: m.attributes.status !== 'U' ? (m.attributes.status_updated_at || null) : null,
+      askedBy:  m.attributes.scheduled_by_name || '',
+      note:     m.attributes.notes || '',
+      declineReason: m.attributes.decline_reason || '',
       teamId:   teamId || null,
       team:     teams[teamId]?.name || 'Team',
       teamSeq:  teams[teamId]?.sequence ?? 999,
@@ -240,7 +248,11 @@ export async function serviceDetail(planId, userId, canEdit = false, canSchedule
     sections:  buildSections(items, main.startsAt),
     // Every item in order, headers included, for moving items around.
     order:     items.map(i => ({ id: i.id, type: i.type, title: i.title })),
-    team:      members.sort((a, b) => a.teamSeq - b.teamSeq || a.team.localeCompare(b.team)),
+    // The request's note and a decline's reason are for schedulers (and the
+    // person themselves), as in Planning Center; everyone else gets the rest.
+    team:      members
+      .map(m => (canSchedule || String(m.personId) === String(userId) ? m : { ...m, note: '', declineReason: '' }))
+      .sort((a, b) => a.teamSeq - b.teamSeq || a.team.localeCompare(b.team)),
     needed,
     me:        myRole(members, userId),
     people,
@@ -642,4 +654,29 @@ export async function answerAsk(planId, memberId, userId, response, reason = '')
     })
   }
   return { memberId: String(memberId), status: ANSWER[response].word, via }
+}
+
+// ── Bumping a request ──────────────────────────────────────────────
+// A scheduler nudges someone who hasn't answered (meta.js sends the push
+// through _lib/serveAsks.js). Only a request that's been sent and is still
+// waiting, on a service that hasn't happened yet.
+export async function bumpTarget(planId, memberId) {
+  if (!/^\d+$/.test(String(planId)) || !/^\d+$/.test(String(memberId))) throw new Error('bad member')
+  const [{ data: m, included = [] }, when] = await Promise.all([
+    pcoFetch(`${base()}/plans/${planId}/team_members/${memberId}?include=team`).catch(e => {
+      if (/^PCO 404/.test(e.message)) throw new Error('changed')
+      throw e
+    }),
+    planBasics(planId),
+  ])
+  const a = m?.attributes || {}
+  const personId = m?.relationships?.person?.data?.id
+  if (!personId || a.status !== 'U') throw new Error('changed')
+  if (a.prepare_notification && !a.notification_sent_at) throw new Error('not sent')
+  if (when?.startsAt && new Date(when.startsAt) < new Date()) throw new Error('past')
+  const team = included.find(i => i.type === 'Team')?.attributes?.name || ''
+  return {
+    memberId: String(memberId), personId: String(personId), name: a.name || 'Someone',
+    team, position: a.team_position_name || '', planId: String(planId), startsAt: when?.startsAt || null,
+  }
 }

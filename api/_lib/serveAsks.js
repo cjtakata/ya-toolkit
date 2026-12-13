@@ -15,8 +15,14 @@
 // one. A request made during quiet hours (9 PM to 8 AM Pacific) waits for the
 // 9 AM run. Penciled-in requests that haven't been sent don't get a push: the
 // person hasn't been asked yet. Answering still happens in Planning Center.
+//
+//   bumpStatus(ask) / bumpNow(ask, bumperName)  a scheduler's Bump on the
+//                             Team tab's person sheet: one more push to someone
+//                             who hasn't answered. At most once every 12 hours
+//                             per request, never in quiet hours, and only to
+//                             people with the Toolkit's notifications on.
 import { openAsks } from './services.js'
-import { pushReady, pushTo, devicesFor, firstTime, startLog, saveLog } from './push.js'
+import { pushReady, pushTo, devicesFor, firstTime, startLog, saveLog, kvRead, kvWrite } from './push.js'
 import { inQuietHours } from './texting.js'
 import { MINISTRY } from '../../ministry.config.js'
 
@@ -40,10 +46,21 @@ export function askMessage(ask, askerName = '') {
   }
 }
 
-const realDeps = { openAsks, pushReady, pushTo, devicesFor, firstTime, saveLog, inQuietHours }
+const realDeps = { openAsks, pushReady, pushTo, devicesFor, firstTime, saveLog, inQuietHours, kvRead, kvWrite, now: () => Date.now() }
 
-async function send(ask, askerName, d, logDetail) {
-  const msg = askMessage(ask, askerName)
+// A nudge for a request that's still waiting.
+export function bumpMessage(ask, bumperName = '') {
+  const who = (bumperName || '').split(' ')[0]
+  return {
+    title: 'Can you serve?',
+    body: `${who ? `${who} is checking in` : 'Checking in'}: you're asked to serve on ${spotOf(ask)}, ${dayOf(ask.startsAt)}. Tap to answer.`,
+    url: `/people#/services/${ask.planId}/team`,
+    tag: `bump-${ask.memberId}`,
+    summary: `Bumped: ${ask.name || 'Someone'} on ${spotOf(ask)}, ${dayOf(ask.startsAt)}`,
+  }
+}
+
+async function send(ask, askerName, d, logDetail, msg = askMessage(ask, askerName)) {
   const log = startLog('serve', msg.summary, { planId: String(ask.planId), memberId: String(ask.memberId) })
   const reached = await d.pushTo(ask.personId, {
     title: msg.title, body: msg.body, url: msg.url, tag: msg.tag,
@@ -80,4 +97,34 @@ export async function runServeAsks({ deps = {} } = {}) {
     sent.push({ memberId: ask.memberId, name: ask.name, spot: spotOf(ask), reached })
   }
   return { open: asks.length, pushed: sent }
+}
+
+// ── Bump ──────────────────────────────────────────────────────────
+export const BUMP_GAP_MS = 12 * 60 * 60_000
+const bumpPath = memberId => `bump/${memberId}.json`
+
+// Can this request be bumped right now? → { can, why, lastAt, nextAt, by }
+// why: 'push-off' | 'no-devices' | 'too-soon' | 'quiet-hours'
+export async function bumpStatus(ask, deps = {}) {
+  const d = { ...realDeps, ...deps }
+  const last = await d.kvRead(bumpPath(ask.memberId)).catch(() => null)
+  const lastAt = last?.at || null
+  const nextAt = lastAt ? new Date(new Date(lastAt).getTime() + BUMP_GAP_MS).toISOString() : null
+  const base = { lastAt, nextAt, by: last?.by || '' }
+  if (!d.pushReady()) return { can: false, why: 'push-off', ...base }
+  if (!(await d.devicesFor(ask.personId)).length) return { can: false, why: 'no-devices', ...base }
+  if (nextAt && new Date(nextAt).getTime() > d.now()) return { can: false, why: 'too-soon', ...base }
+  if (d.inQuietHours()) return { can: false, why: 'quiet-hours', ...base }
+  return { can: true, why: '', ...base }
+}
+
+// Send the nudge, if bumpStatus allows it. → { reached, lastAt, nextAt } or throws Error(why)
+export async function bumpNow(ask, bumperName = '', deps = {}) {
+  const d = { ...realDeps, ...deps }
+  const status = await bumpStatus(ask, d)
+  if (!status.can) throw new Error(status.why)
+  const at = new Date(d.now()).toISOString()
+  await d.kvWrite(bumpPath(ask.memberId), { at, by: bumperName || '', personId: String(ask.personId) })
+  const reached = await send(ask, bumperName, d, `bumped by ${bumperName || 'a scheduler'}`, bumpMessage(ask, bumperName))
+  return { reached, lastAt: at, nextAt: new Date(d.now() + BUMP_GAP_MS).toISOString(), by: bumperName || '' }
 }

@@ -1,7 +1,7 @@
 import { requireAuth, isAdmin } from './_lib/auth.js'
-import { askedNow } from './_lib/serveAsks.js'
+import { askedNow, bumpStatus, bumpNow } from './_lib/serveAsks.js'
 import { getFieldOptions, FIELD } from './_lib/pco.js'
-import { upcomingServices, serviceDetail, canEditServices, canScheduleServices, updateItem, addItem, deleteItem, reorderItems, spotCandidates, schedulePerson, unschedulePerson, answerAsk } from './_lib/services.js'
+import { upcomingServices, serviceDetail, canEditServices, canScheduleServices, updateItem, addItem, deleteItem, reorderItems, spotCandidates, schedulePerson, unschedulePerson, answerAsk, bumpTarget } from './_lib/services.js'
 
 // GET /api/meta → the Crew and YA Status options, straight from PCO, so the
 // pickers always match what /api/person will accept.
@@ -24,6 +24,9 @@ import { upcomingServices, serviceDetail, canEditServices, canScheduleServices, 
 //   (these three for Services schedulers and up; see canScheduleServices)
 // POST   /api/meta?plan=<id>&member=<id>&answer=accept|decline  { reason } → answer
 //   your own request to serve (anyone, for their own request only)
+// GET    /api/meta?plan=<id>&member=<id>&bump=1 → can this waiting request be bumped now
+// POST   /api/meta?plan=<id>&member=<id>&bump=1 → bump it: one more push to them
+//   (both for Services schedulers and up; at most once every 12 hours per request)
 const SERVICES_MS = 60_000
 const _services = new Map()   // key → { at, data }
 
@@ -39,7 +42,8 @@ export default async function handler(req, res) {
   const user = await requireAuth(req, res)
   if (!user) return
 
-  const { services, plan, item, fresh, team, position, schedule, member, answer } = req.query || {}
+  const { services, plan, item, fresh, team, position, schedule, member, answer, bump } = req.query || {}
+  if (plan && member && bump && (req.method === 'GET' || req.method === 'POST')) return bumpRequest(req, res, user, String(plan), String(member))
   if (plan && member && answer && req.method === 'POST') return answerRequest(req, res, user, String(plan), String(member), String(answer))
   if (plan && ((req.method === 'GET' && team) || (req.method === 'POST' && schedule) || (req.method === 'DELETE' && member))) {
     return scheduleSpot(req, res, user, String(plan), { team, position, member })
@@ -155,5 +159,38 @@ async function answerRequest(req, res, user, plan, member, answer) {
     if (err.message === 'bad answer') return res.status(400).json({ error: "That request can't be answered here." })
     if (/^PCO 40[13]/.test(err.message)) return res.status(502).json({ error: "Planning Center didn't let the Toolkit answer this request. Answer it in Planning Center." })
     return res.status(500).json({ error: "Couldn't reach Planning Center. Try again, or answer it in Planning Center." })
+  }
+}
+
+// Bump someone who hasn't answered a request to serve (the person sheet on the
+// Team tab): GET says whether it can go now, POST sends the push.
+const BUMP_WHY = {
+  'push-off': "Notifications aren't set up for the Toolkit.",
+  'no-devices': "They haven't turned on the Toolkit's notifications, so a bump can't reach them.",
+  'too-soon': 'They were bumped in the last 12 hours.',
+  'quiet-hours': "It's quiet hours (9 PM to 8 AM), so bump them in the morning.",
+}
+async function bumpRequest(req, res, user, plan, member) {
+  res.setHeader('Cache-Control', 'private, no-store')
+  if (!(await canScheduleServices(user, isAdmin(user)))) {
+    return res.status(403).json({ error: 'Only Services schedulers in Planning Center can bump a request.' })
+  }
+  try {
+    const ask = await bumpTarget(plan, member)
+    if (req.method === 'GET') {
+      const st = await bumpStatus(ask)
+      return res.json({ ...st, why: st.why, message: BUMP_WHY[st.why] || '' })
+    }
+    const out = await bumpNow(ask, user.global_name || '')
+    return res.json({ ok: true, ...out })
+  } catch (err) {
+    if (BUMP_WHY[err.message]) return res.status(409).json({ error: BUMP_WHY[err.message], why: err.message })
+    console.error('meta.js bump error:', err)
+    if (err.message === 'changed') return res.status(409).json({ error: "They've already answered or been changed in Planning Center." })
+    if (err.message === 'not sent') return res.status(409).json({ error: "This request hasn't been sent yet, so there's nothing to bump. Send it in Planning Center first." })
+    if (err.message === 'past') return res.status(400).json({ error: 'This service has already happened.' })
+    if (err.message === 'bad member' || err.message === 'bad plan') return res.status(400).json({ error: "That request can't be bumped here." })
+    if (/^PCO 40[13]/.test(err.message)) return res.status(502).json({ error: "Planning Center didn't let the Toolkit read this request." })
+    return res.status(500).json({ error: "Couldn't send the bump. Try again in a minute." })
   }
 }
