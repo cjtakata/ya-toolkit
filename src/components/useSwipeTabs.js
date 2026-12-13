@@ -24,12 +24,12 @@ import { useEffect, useRef } from 'react'
 // iPhone's own edge swipe is turned off (blockEdgeSwipe.js).
 export const LOCK   = 6       // px of movement before deciding sideways vs. up/down
 export const RATIO  = 1.15    // sideways must beat vertical by this much
-const BIAS   = 0.15    // with round(): a drag of ~35% of the width switches tabs…
-const FLICK  = 0.3     // …and so does a flick this fast, in px/ms
+export const BIAS   = 0.15    // with round(): a drag of ~35% of the width switches tabs…
+export const FLICK  = 0.3     // …and so does a flick this fast, in px/ms
 // Release: a decelerating glide (ease-out-quint shape) that starts at the
 // finger's speed. A flick carries straight in; a slow release eases in and out.
-const GLIDE_MIN = 340, GLIDE_MAX = 460   // ms; never shorter, so small distances don't snap
-const glideCurve = y1 => `cubic-bezier(.22,${y1.toFixed(3)},.36,1)`
+export const GLIDE_MIN = 340, GLIDE_MAX = 460   // ms; never shorter, so small distances don't snap
+export const glideCurve = y1 => `cubic-bezier(.22,${y1.toFixed(3)},.36,1)`
 const DEFAULT_CURVE = glideCurve(1)
 
 export const trackStyle = i => ({ transform: `translateX(${-i * 100}%)` })
@@ -41,7 +41,7 @@ export const thumbStyle = (i, n, inset = 2, grow = 1) => ({
   width: `calc((100% - ${inset * 2}px) * ${grow} / ${n - 1 + grow})`,
   transform: thumbX(i, grow),
 })
-const thumbX = (pos, grow = 1) => `translateX(${(pos * 100) / grow}%)`
+export const thumbX = (pos, grow = 1) => `translateX(${(pos * 100) / grow}%)`
 
 const clamp = (x, lo, hi) => Math.max(lo, Math.min(hi, x))
 const reducedMotion = () => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
@@ -58,7 +58,7 @@ export function blocksSwipe(target, root) {
 }
 
 // Where the track is right now in tab units, mid-slide included.
-function currentPos(track, width) {
+export function currentPos(track, width) {
   const m = getComputedStyle(track).transform
   if (!m || m === 'none') return 0
   const tx = new DOMMatrixReadOnly(m).m41
