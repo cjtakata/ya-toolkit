@@ -1544,6 +1544,9 @@ a.notif-go { text-decoration: none; }
 .service-head { margin: 16px 0 0; }
 .service-sub { margin-top: 4px; font-size: var(--fs-subhead); color: var(--muted); }
 .service-content { margin-top: 22px; }
+/* The tab's content slides sideways while you swipe between Order, Team and
+   Comments (useSwipeBack.js); clip it at the screen's edge, not scroll to it. */
+.services-page-pane .home-scroll { overflow-x: hidden; }
 .service-section + .service-section { margin-top: 24px; }
 .service-counts { font-size: var(--fs-subhead); color: var(--muted); margin-bottom: 20px; }
 

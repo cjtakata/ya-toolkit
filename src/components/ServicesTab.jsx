@@ -5,6 +5,7 @@ import useAutoRefresh from './useAutoRefresh.js'
 import UpdatedLine from './UpdatedLine.jsx'
 import { keepSame } from './freshness.js'
 import useSwipeBack from './useSwipeBack.js'
+import { SERVICE_VIEWS } from './TabBar.jsx'
 import Avatar from './Avatar.jsx'
 import ItemSheet from './ServiceItemSheet.jsx'
 import useDragOrder from './useDragOrder.js'
@@ -25,7 +26,8 @@ import { weekdayOf, monthOf, dayOf, dateTitle, timeOf, shortTime, minutes, listO
 //   Its tabs (Order · Team · Comments) live in the bottom bar, with a Back
 //   button: the app's tab bar morphs into them while a service is open
 //   (TabBar.jsx). This page tells the app how many comments it has
-//   (onCommentCount) for the count on Comments. "< Services" at the top, Back, or a swipe right goes back. Tapping someone on Team opens
+//   (onCommentCount) for the count on Comments. Swipe left or right on the page to move between those tabs
+//   (useSwipeBack.js). "< Services" at the top, Back, or a swipe right on Order (or from the left edge) goes back. Tapping someone on Team opens
 //   their request to serve in a sheet (ServiceMemberSheet.jsx): their answer,
 //   when they were asked, Bump for schedulers, and View profile, which opens
 //   their profile sheet like anywhere else in the app. Open spots show inside
@@ -106,11 +108,13 @@ export default function ServicesTab({ active, serviceId, view = 'order', onOpenS
   if (serviceId) lastView.current = view
   const pageView = serviceId ? view : lastView.current
 
-  // Swipe right on the page to go back to the list (the tab-bar swipe skips
-  // the page: data-no-swipe). Left on the page does nothing.
+  // Swipe left and right on the page to move between Order, Team and Comments;
+  // a swipe right on Order, or from the screen's left edge, goes back to the
+  // list (the tab-bar swipe skips the page: data-no-swipe).
   const pageRef = useRef(null)
   const listRef = useRef(null)
-  useSwipeBack({ pageRef, listRef, onBack, mounted: pageId, enabled: !!serviceId })
+  useSwipeBack({ pageRef, listRef, onBack, mounted: pageId, enabled: !!serviceId,
+    view: pageView, views: VIEW_KEYS, onView })
 
   const summary = [...(lists.upcoming || []), ...(lists.past || [])].find(s => s.id === pageId) || null
 
@@ -136,6 +140,8 @@ export default function ServicesTab({ active, serviceId, view = 'order', onOpenS
     </div>
   )
 }
+
+const VIEW_KEYS = SERVICE_VIEWS.map(v => v.key)
 
 function ServiceList({ when, onWhen, list, error, onRetry, onOpen, updatedAt, onRefreshNow, onPullSearch, profileButton }) {
   const ptr = usePullToSearch(onPullSearch)
@@ -451,7 +457,7 @@ function ServicePage({ id, active, summary, view, onView, onBack, onOpenPerson, 
 
         {asked.map(a => <AskCard key={a.memberId} ask={a} onAnswer={answer} />)}
 
-        <div className="service-content">
+        <div className="service-content" data-swipe-content>
           {view === 'comments' ? (
             <CommentsView comments={comments} error={commentsErr} onRetry={() => loadComments().catch(() => {})}
               targets={targets}
