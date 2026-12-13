@@ -2,6 +2,7 @@ import { requireAuth, isAdmin } from './_lib/auth.js'
 import { askedNow, bumpStatus, bumpNow } from './_lib/serveAsks.js'
 import { emailAsk, answerPage } from './_lib/serveEmail.js'
 import { getFieldOptions, FIELD } from './_lib/pco.js'
+import { commentCounts } from './_lib/serviceComments.js'
 import { upcomingServices, serviceDetail, canEditServices, canScheduleServices, updateItem, addItem, deleteItem, reorderItems, spotCandidates, schedulePerson, unschedulePerson, answerAsk, bumpTarget, removeMember, teamPositions, openSpots, setSpotCount } from './_lib/services.js'
 
 // GET /api/meta → the Crew and YA Status options, straight from PCO, so the
@@ -9,7 +10,7 @@ import { upcomingServices, serviceDetail, canEditServices, canScheduleServices, 
 //
 // The Services tab reads through here too, so the app keeps to Vercel Hobby's
 // 12 serverless functions (api/_lib/services.js):
-// GET /api/meta?services=1[&fresh=1]  → upcoming YA services
+// GET /api/meta?services=1[&fresh=1]  → upcoming YA services (each with comments: n)
 // GET /api/meta?services=past[&fresh=1] → the last 10, newest first
 // GET /api/meta?plan=<id>[&fresh=1]   → one service: order, team, open spots, canEdit
 // PATCH  /api/meta?plan=<id>&item=<id>  { changes, before } → save one order item's
@@ -80,7 +81,11 @@ export default async function handler(req, res) {
         : services === 'past'
           ? await cached(`past:${user.id}`, !!fresh, () => upcomingServices(user.id, 'past'))
           : await cached(`list:${user.id}`, !!fresh, () => upcomingServices(user.id))
-      return res.json(data)
+      if (plan || !Array.isArray(data)) return res.json(data)
+      // Each service's comment count, from one small file (never cached with
+      // the Planning Center list, so a new comment shows on the next load).
+      const counts = await commentCounts().catch(err => { console.error('comment counts failed:', err.message); return {} })
+      return res.json(data.map(s => ({ ...s, comments: counts[String(s.id)] || 0 })))
     } catch (err) {
       console.error('meta.js services error:', err)
       if (err.message === 'bad plan') return res.status(400).json({ error: 'Bad service id' })

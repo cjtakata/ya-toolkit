@@ -16,6 +16,9 @@ routes in `api/notes.js`.
   whole; there is no item picker, no comments in an item's sheet and no
   comment counts in the Order list. Comments left on one item before this
   change still show in the feed, labeled "About <item>" (tap opens the item).
+- **On the Services list,** a service with comments shows a comment icon and
+  its count (replies included). The bubble is filled in when something there
+  is new for you (a mention, a reply or new comments you haven't opened).
 - **One level of replies.** A reply keeps the item label of the comment it
   answers.
 - **Like** any comment. **Edit or delete your own.** Toolkit admins can delete
@@ -47,6 +50,7 @@ Everything sits under one prefix and every record has a `type`:
 | `service-comments/plans/<planId>.json` | One service's comments | file `service-comments`; each comment `service-comment` |
 | `service-comments/index.json` | Recent comments per service, for "new comments" | `service-comments-index` |
 | `service-comments/seen/<pcoId>.json` | When each person last opened each service's Comments tab | `service-comments-seen` |
+| `service-comments/counts.json` | How many comments each service has, for the bubble on its row in the Services list (rebuilt from the threads if missing) | `service-comments-counts` |
 | `mentions/<pcoId>.json` (shared with guest mentions) | Unread service mentions and replies | each entry `type: 'service-comment'`, `kind: 'svc-mention'` |
 
 ## Bulk delete

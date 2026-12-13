@@ -1531,6 +1531,13 @@ a.notif-go { text-decoration: none; }
 .chip-confirmed { background: var(--green-soft); color: var(--green-ink); }
 .chip-waiting   { background: var(--amber-soft); color: var(--amber-deep); }
 .chip-declined  { background: var(--red-bg); color: var(--red-ink); }
+/* Comments on a service, on its row in the list: gray, or filled in when
+   something in them is new for you. */
+.service-comments {
+  flex-shrink: 0; display: inline-flex; align-items: center; gap: 3px; padding: 3px 8px; border-radius: var(--r-pill);
+  background: var(--bg); color: var(--muted); font-size: var(--fs-caption); font-weight: var(--fw-bold);
+}
+.service-comments.fresh { background: var(--primary); color: #fff; }
 
 /* A service's page: "< Services", the date, Order | Team, then the content,
    with more room between them than the list pages. */

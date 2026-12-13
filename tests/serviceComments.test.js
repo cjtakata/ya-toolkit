@@ -9,6 +9,7 @@ import assert from 'node:assert/strict'
 import {
   addComment, editComment, deleteComment, likeComment, listComments, purgeServiceComments,
   checkServiceMentions, commentRecipients, commentAudience, planPath,
+  commentCounts, __resetCommentCounts, COUNTS_PATH,
 } from '../api/_lib/serviceComments.js'
 import { __setStore, __resetServiceIndex, unreadMentions, markPlanRead, serviceUnread, SERVICE_INDEX_PATH } from '../api/_lib/push.js'
 import { needsYou } from '../src/components/needsYou.js'
@@ -49,6 +50,7 @@ beforeEach(() => {
   store = memoryStore()
   __setStore(store)
   __resetServiceIndex()
+  __resetCommentCounts()
   pushes = []
 })
 
@@ -175,6 +177,25 @@ test('empty, too long or bad ids are refused', async () => {
 })
 
 // ── Bulk delete ─────────────────────────────────────────────────────────
+test('each service keeps a comment count for the Services list, replies included', async () => {
+  const a = await addComment(connor, PLAN, { body: 'First' }, deps())
+  await addComment(tyler, PLAN, { body: 'Reply', parentId: a.comment.id }, deps())
+  await addComment(connor, '777', { body: 'Other service' }, deps())
+  assert.deepEqual(await commentCounts(true), { [PLAN]: 2, 777: 1 })
+  assert.equal((await store.read(COUNTS_PATH)).type, 'service-comments-counts')
+  await deleteComment(connor, PLAN, a.comment.id)          // its reply goes too
+  assert.deepEqual(await commentCounts(true), { 777: 1 })
+})
+
+test('a missing counts file is rebuilt from the saved comments', async () => {
+  await addComment(connor, PLAN, { body: 'One' }, deps())
+  await addComment(connor, PLAN, { body: 'Two' }, deps())
+  store.m.delete(COUNTS_PATH)
+  __resetCommentCounts()
+  assert.deepEqual(await commentCounts(), { [PLAN]: 2 })
+  assert.ok(store.m.has(COUNTS_PATH))
+})
+
 test('bulk delete finds every service comment by its type and prefix, and leaves guest notes alone', async () => {
   await addComment(connor, PLAN, { body: 'Hi @Pat Gomez', mentions: [{ type: 'person', id: '5' }] }, deps())
   await addComment(connor, '93760451', { body: 'Another' }, deps())

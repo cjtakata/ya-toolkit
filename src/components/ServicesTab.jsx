@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { ChevronLeft, ChevronRight, RefreshCw, CalendarX, Plus } from 'lucide-react'
+import { ChevronLeft, ChevronRight, RefreshCw, CalendarX, Plus, MessageCircle } from 'lucide-react'
 import usePullToSearch from './usePullToSearch.jsx'
 import useAutoRefresh from './useAutoRefresh.js'
 import UpdatedLine from './UpdatedLine.jsx'
@@ -119,6 +119,14 @@ export default function ServicesTab({ active, serviceId, view = 'order', onOpenS
 
   const summary = [...(lists.upcoming || []), ...(lists.past || [])].find(s => s.id === pageId) || null
 
+  // A service's comment count on its row: the list's own count, or the page's
+  // once you've opened it, so a comment you just posted shows on the way back.
+  const [seenCounts, setSeenCounts] = useState({})
+  const onCountLoaded = useCallback((id, n) => setSeenCounts(prev => (prev[id] === n ? prev : { ...prev, [id]: n })), [])
+  // Services with something new for you in their comments (mention, reply or new comments).
+  const newComments = useMemo(() => new Set((unread || [])
+    .filter(e => e.kind === 'svc-mention' || e.kind === 'svc-comment').map(e => String(e.planId))), [unread])
+
   return (
     <div className="services-stack">
       {/* The list stays mounted under the page so it keeps its scroll spot. */}
@@ -126,7 +134,8 @@ export default function ServicesTab({ active, serviceId, view = 'order', onOpenS
         <ServiceList when={when} onWhen={setWhen} list={lists[when]} error={errs[when]}
           onRetry={() => { setErrs(prev => ({ ...prev, [when]: '' })) }}
           onOpen={onOpenService} updatedAt={listAt[when]} onRefreshNow={() => loadList(when, true)}
-          onPullSearch={onPullSearch} profileButton={profileButton} />
+          onPullSearch={onPullSearch} profileButton={profileButton}
+          seenCounts={seenCounts} newComments={newComments} />
       </div>
       {pageId && (
         <div ref={pageRef} data-no-swipe className={`services-pane services-page-pane${pushed && serviceId ? ' in' : ''}`}>
@@ -134,7 +143,7 @@ export default function ServicesTab({ active, serviceId, view = 'order', onOpenS
             summary={summary} view={pageView} onView={onView} onBack={onBack}
             onOpenPerson={onOpenPerson} onPullSearch={onPullSearch} profileButton={profileButton}
             currentUserId={currentUserId} currentUser={currentUser} viewOnly={viewOnly} leaders={leaders}
-            unread={unread} onCommentsRead={onCommentsRead} onCommentCount={onCommentCount}
+            unread={unread} onCommentsRead={onCommentsRead} onCommentCount={onCommentCount} onCountLoaded={onCountLoaded}
             onAnswered={() => { onAnswered?.(); loadList('upcoming', true).catch(() => {}) }} />
         </div>
       )}
@@ -144,7 +153,7 @@ export default function ServicesTab({ active, serviceId, view = 'order', onOpenS
 
 const VIEW_KEYS = SERVICE_VIEWS.map(v => v.key)
 
-function ServiceList({ when, onWhen, list, error, onRetry, onOpen, updatedAt, onRefreshNow, onPullSearch, profileButton }) {
+function ServiceList({ when, onWhen, list, error, onRetry, onOpen, updatedAt, onRefreshNow, onPullSearch, profileButton, seenCounts = {}, newComments }) {
   const ptr = usePullToSearch(onPullSearch)
   const past = when === 'past'
   return (
@@ -182,7 +191,8 @@ function ServiceList({ when, onWhen, list, error, onRetry, onOpen, updatedAt, on
           </div>
         ) : (
           <div className="home-list service-list">
-            {list.map(s => <ServiceRow key={s.id} s={s} past={past} onOpen={() => onOpen(s.id)} />)}
+            {list.map(s => <ServiceRow key={s.id} s={s} past={past} onOpen={() => onOpen(s.id)}
+              comments={seenCounts[s.id] ?? s.comments ?? 0} fresh={newComments?.has(String(s.id))} />)}
           </div>
         )}
       </div>
@@ -190,7 +200,9 @@ function ServiceList({ when, onWhen, list, error, onRetry, onOpen, updatedAt, on
   )
 }
 
-function ServiceRow({ s, past, onOpen }) {
+// comments: how many comments the service has (a bubble when there are any);
+// fresh: something new in them for you, which fills the bubble in.
+function ServiceRow({ s, past, onOpen, comments = 0, fresh = false }) {
   const sub = past
     ? (s.scheduled ? `${s.scheduled} served` : 'Nobody scheduled')
     : s.scheduled
@@ -213,6 +225,12 @@ function ServiceRow({ s, past, onOpen }) {
       ) : s.open && !past ? (
         <span className="service-chip chip-ask">{s.open} open</span>
       ) : null}
+      {comments > 0 && (
+        <span className={`service-comments${fresh ? ' fresh' : ''}`}
+          aria-label={`${comments} ${comments === 1 ? 'comment' : 'comments'}${fresh ? ', new for you' : ''}`}>
+          <MessageCircle size={12} strokeWidth={2.4} aria-hidden="true" />{comments}
+        </span>
+      )}
       <ChevronRight size={16} className="service-row-chev" aria-hidden="true" />
     </button>
   )
@@ -227,7 +245,7 @@ async function sendComment(body) {
 
 
 function ServicePage({ id, active, summary, view, onView, onBack, onOpenPerson, onPullSearch, profileButton, currentUserId, onAnswered,
-  currentUser, viewOnly, leaders, unread, onCommentsRead, onCommentCount }) {
+  currentUser, viewOnly, leaders, unread, onCommentsRead, onCommentCount, onCountLoaded }) {
   const [plan, setPlan] = useState(null)
   const [error, setError] = useState('')
   const [planAt, setPlanAt] = useState(null)
@@ -248,6 +266,7 @@ function ServicePage({ id, active, summary, view, onView, onBack, onOpenPerson, 
   // The count on Comments in the bottom bar (TabBar.jsx) comes from here.
   const commentCount = comments?.length || 0
   useEffect(() => { onCommentCount?.(id, commentCount) }, [id, commentCount])
+  useEffect(() => { if (comments) onCountLoaded?.(id, comments.length) }, [id, comments])
   const [commentsErr, setCommentsErr] = useState('')
   const loadComments = useCallback((quiet = false) =>
     fetch(`/api/notes?plan=${id}`)
