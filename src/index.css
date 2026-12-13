@@ -300,11 +300,41 @@ svg.lucide { vertical-align: middle; }
   font-variant-numeric: tabular-nums;
 }
 .tabbar-btn.active .tabbar-badge { margin-left: 3px; }
-/* A service's page is open: the tab bar slides down out of the way, and the
-   page's own bar (.svcbar) takes its spot. */
-.tabbar-row { transition: transform .34s cubic-bezier(.22,.8,.24,1), opacity .24s; }
-.tabbar-away .tabbar-row { transform: translateY(calc(100% + var(--tabbar-gap) + 16px)); opacity: 0; pointer-events: none; }
-@media (prefers-reduced-motion: reduce) { .tabbar-row { transition: none; } }
+/* ── The bar morphs between the app's tabs and a service's bar (TabBar.jsx) ──
+   One number, --m, runs from 0 (Home · People · Services · Profile) to 1 (Back +
+   Order · Team · Comments). The pill narrows, Back grows out on its left, and
+   the four tabs cross-fade into the three. It animates as a service's page
+   slides in or out, and useSwipeBack sets it inline to follow a swipe back. */
+@property --m { syntax: '<number>'; inherits: true; initial-value: 0; }
+.tabbar {
+  --m: 0; align-items: center; gap: calc(10px * var(--m));
+  transition: --m .34s cubic-bezier(.22,.8,.24,1);
+}
+.tabbar.in-service { --m: 1; }
+.tabbar-row { flex: 1 1 auto; width: auto; height: 60px; padding: 0; max-width: calc(340px - 40px * var(--m)); }
+.bar-set {
+  position: absolute; inset: 0; padding: 4px; display: flex; border-radius: inherit;
+}
+.bar-main { opacity: calc(1 - 1.6 * var(--m)); transform: scale(calc(1 - .06 * var(--m))); }
+.bar-svc  { opacity: calc(1.6 * var(--m) - .6); transform: scale(calc(.94 + .06 * var(--m))); }
+.tabbar:not(.in-service) .bar-svc, .tabbar.in-service .bar-main { pointer-events: none; }
+.bar-back {
+  flex-shrink: 0; height: 52px; width: calc(52px * var(--m)); overflow: hidden; pointer-events: auto;
+  border-radius: 50%; cursor: pointer; padding: 0;
+  display: flex; align-items: center; justify-content: center; color: var(--text);
+  background: color-mix(in srgb, var(--surface) 82%, transparent);
+  -webkit-backdrop-filter: saturate(180%) blur(20px); backdrop-filter: saturate(180%) blur(20px);
+  border: calc(1px * var(--m)) solid color-mix(in srgb, var(--border) 80%, transparent);
+  box-shadow: 0 8px 28px rgba(0,0,0,.14), 0 1px 3px rgba(0,0,0,.08);
+  opacity: var(--m); transform: scale(calc(.5 + .5 * var(--m)));
+  -webkit-tap-highlight-color: transparent;
+}
+.bar-back svg { flex-shrink: 0; }
+.tabbar:not(.in-service) .bar-back { pointer-events: none; }
+.bar-back:active svg { transform: scale(.9); }
+.bar-count { background: var(--border); color: var(--muted); }
+.bar-count-new { background: var(--primary); color: #fff; }
+@media (prefers-reduced-motion: reduce) { .tabbar { transition: none; } }
 
 /* ── Section headings (top of each page) ─────────────────── */
 .section-head { margin-bottom: 16px; }
@@ -1780,26 +1810,6 @@ button.spot-person:active { background: var(--bg); }
 .order-saving .order-item, .order-saving .home-section-head { opacity: .7; }
 .order-hint { margin: 14px 4px 0; font-size: var(--fs-footnote); color: var(--muted); text-align: center; }
 .order-hint + .order-add { margin-top: 10px; }
-
-/* ── A service's own bottom bar: Back + Order · Team · Comments (ServiceBar) ── */
-.svcbar {
-  position: absolute; left: 0; right: 0; bottom: var(--tabbar-gap); z-index: 150;
-  display: flex; align-items: center; justify-content: center; gap: 10px;
-  padding: 0 max(16px, env(safe-area-inset-left)) 0 max(16px, env(safe-area-inset-right));
-}
-.svcbar-row { max-width: 300px; }
-.svcbar-back {
-  flex-shrink: 0; width: 52px; height: 52px; border-radius: 50%; cursor: pointer;
-  display: flex; align-items: center; justify-content: center; color: var(--text);
-  background: color-mix(in srgb, var(--surface) 82%, transparent);
-  -webkit-backdrop-filter: saturate(180%) blur(20px); backdrop-filter: saturate(180%) blur(20px);
-  border: 1px solid color-mix(in srgb, var(--border) 80%, transparent);
-  box-shadow: 0 8px 28px rgba(0,0,0,.14), 0 1px 3px rgba(0,0,0,.08);
-  -webkit-tap-highlight-color: transparent; transition: transform .15s;
-}
-.svcbar-back:active { transform: scale(.94); }
-.svcbar-count { background: var(--border); color: var(--muted); }
-.svcbar-count-new { background: var(--primary); color: #fff; }
 
 /* ── Comments on a service (ServiceComments.jsx) ─────────── */
 .svc-compose { margin-bottom: 18px; }

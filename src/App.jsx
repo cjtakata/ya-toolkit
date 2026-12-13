@@ -274,6 +274,10 @@ function AuthenticatedApp({ user, onUserChange, onLogout }) {
   // page in between (that used to reopen the sheet).
   const pushedService = useRef(parseHashService()?.id || null)   // the service page that has its own entry
   const closeService = useCallback(() => setService(null), [])
+  // The open service's comment count, for Comments in the bottom bar.
+  const [serviceComments, setServiceComments] = useState({ id: null, count: 0 })
+  const onServiceComments = useCallback((id, count) => setServiceComments(prev =>
+    prev.id === id && prev.count === count ? prev : { id, count }), [])
   useEffect(() => {
     const tabHash = tab === 'services' && service ? `#/services/${service.id}${service.view === 'order' ? '' : `/${service.view}`}` : `#/${tab}`
     const newHash = selectedId ? `#/person/${selectedId}` : helpOpen ? '#/help' : teamOpen ? '#/team' : crewsOpen ? '#/crews' : notifsOpen ? '#/notifs' : attOpen ? '#/attendance' : tabHash
@@ -565,6 +569,7 @@ function AuthenticatedApp({ user, onUserChange, onLogout }) {
             onAnswered={() => loadAsks(true).catch(() => {})}
             onBack={closeService}
             onView={v => setService(prev => prev && { ...prev, view: v })}
+            onCommentCount={onServiceComments}
             onOpenPerson={openServicePerson}
             onPullSearch={openQuickSearch}
             currentUserId={user.id}
@@ -592,7 +597,13 @@ function AuthenticatedApp({ user, onUserChange, onLogout }) {
         </div>
         </div>
         <TabBar tab={tab} onChange={changeTab} user={user} badge={waitingCount} serviceBadge={asks.length}
-          away={tab === 'services' && !!service} />
+          service={tab === 'services' && service ? {
+            view: service.view,
+            onView: v => setService(prev => prev && { ...prev, view: v }),
+            onBack: closeService,
+            count: String(serviceComments.id) === String(service.id) ? serviceComments.count : 0,
+            fresh: mentions.some(m => m.type === 'service-comment' && String(m.planId) === String(service.id)),
+          } : null} />
         </div>
         {!isPhone && <DetailPanel {...detailProps(selectedPerson)} />}
       </div>

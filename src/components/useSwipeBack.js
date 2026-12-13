@@ -13,6 +13,8 @@ import { blocksSwipe, LOCK, RATIO } from './useSwipeTabs.js'
 // The resting positions come from CSS classes (.services-page-pane.in,
 // .services-list-pane.pushed); this only moves the panes while a finger is
 // down and on the way to rest, then hands them back to CSS.
+// The bottom bar morphs with it: --m on [data-morph-bar] (TabBar.jsx) goes from
+// 1 (the service's bar) toward 0 (the app's tabs) as the page moves.
 
 const COMMIT = 0.35         // share of the width that sends it back…
 const FLICK  = 0.3          // …or a rightward flick this fast, in px/ms
@@ -20,6 +22,7 @@ const LIST_SHIFT = 0.28     // the list sits 28% to the left under the page (ind
 const LIST_DIM   = 0.6      // and at this opacity
 const CURVE = 'cubic-bezier(.22,.8,.24,1)'   // same as .services-pane
 
+const morphBar = () => document.querySelector('[data-morph-bar]')
 const clamp = (x, lo, hi) => Math.max(lo, Math.min(hi, x))
 const reducedMotion = () => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
 // Works from the left edge too: iPhone's own edge swipe is off (blockEdgeSwipe.js).
@@ -47,12 +50,19 @@ export default function useSwipeBack({ pageRef, listRef, onBack, mounted, enable
         list.style.transform = `translateX(${-(1 - p) * LIST_SHIFT * 100}%)`
         list.style.opacity = String(LIST_DIM + (1 - LIST_DIM) * p)
       }
+      const bar = morphBar()
+      if (bar) {
+        bar.style.transition = ms ? `--m ${ms}ms ${CURVE}` : 'none'
+        bar.style.setProperty('--m', String(1 - p))
+      }
     }
     function release() {
       for (const el of [page, listRef.current]) {
         if (!el) continue
         el.style.transition = ''; el.style.transform = ''; el.style.opacity = ''
       }
+      const bar = morphBar()
+      if (bar) { bar.style.transition = ''; bar.style.removeProperty('--m') }
     }
 
     function start(e) {
@@ -136,6 +146,8 @@ export default function useSwipeBack({ pageRef, listRef, onBack, mounted, enable
       // Leaving mid-glide (the page unmounting): don't strand the list.
       const list = listRef.current
       if (list) { list.style.transition = ''; list.style.transform = ''; list.style.opacity = '' }
+      const bar = morphBar()
+      if (bar) { bar.style.transition = ''; bar.style.removeProperty('--m') }
     }
   }, [mounted, pageRef, listRef])
 }
