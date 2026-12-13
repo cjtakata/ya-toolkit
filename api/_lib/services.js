@@ -776,6 +776,19 @@ export async function answerAsk(planId, memberId, userId, response, reason = '')
   return { memberId: String(memberId), status: ANSWER[response].word, via }
 }
 
+// Where one request to serve stands now, for the emailed answer page
+// (_lib/serveEmail.js): { status: 'C' | 'U' | 'D' } or { gone: true }.
+export async function askState(planId, memberId) {
+  if (!/^\d+$/.test(String(planId)) || !/^\d+$/.test(String(memberId))) throw new Error('bad answer')
+  try {
+    const { data: m } = await pcoFetch(`${base()}/plans/${planId}/team_members/${memberId}`)
+    return { status: m?.attributes?.status || '' }
+  } catch (e) {
+    if (/^PCO 404/.test(e.message)) return { gone: true }
+    throw e
+  }
+}
+
 // ── Bumping a request ──────────────────────────────────────────────
 // A scheduler nudges someone who hasn't answered (meta.js sends the push
 // through _lib/serveAsks.js). Only a request that's been sent and is still

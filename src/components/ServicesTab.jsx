@@ -371,7 +371,7 @@ function ServicePage({ id, active, summary, view, onView, onBack, onOpenPerson, 
   const onScheduled = async r => {
     await load(true).catch(() => {})
     showToast({ kind: 'schedule', memberId: r.memberId,
-      text: r.sent ? `Asked ${r.name} for ${r.position}` : `Penciled ${r.name} in for ${r.position}` })
+      text: r.sent ? `Asked ${r.name} for ${r.position}${r.emailed === false ? ". The email didn't go out, so let them know." : r.emailed ? '. Emailed them to answer.' : ''}` : `Penciled ${r.name} in for ${r.position}` })
   }
   const unschedule = async memberId => {
     const r = await fetch(`/api/meta?plan=${id}&member=${memberId}`, { method: 'DELETE' })
