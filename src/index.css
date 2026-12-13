@@ -1867,7 +1867,31 @@ button.spot-person:active { background: var(--bg); }
 
 /* One person's request to serve, from the Team tab (ServiceMemberSheet.jsx) */
 .member-chip { margin-top: 6px; }
-.member-why { margin-top: -10px; }
+.member-timeline {
+  list-style: none; margin: 0; padding: 14px 14px 2px;
+  background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-lg);
+}
+.tl-step { position: relative; display: flex; gap: 12px; padding-bottom: 14px; }
+.tl-step:not(:last-child)::before {   /* the line down to the next step */
+  content: ''; position: absolute; left: 5px; top: 14px; bottom: -2px; width: 2px; background: var(--border);
+}
+.tl-dot {
+  flex-shrink: 0; width: 12px; height: 12px; margin-top: 4px; border-radius: 50%;
+  background: var(--muted); box-shadow: 0 0 0 3px var(--surface); position: relative; z-index: 1;
+}
+.tl-step.open .tl-dot { background: var(--surface); border: 2px solid var(--muted); }
+.tl-step.now .tl-dot { width: 14px; height: 14px; margin: 3px -1px 0; }
+.tl-step.now.tl-confirmed .tl-dot { background: var(--green-ink); }
+.tl-step.now.tl-declined .tl-dot { background: var(--red-ink); }
+.tl-step.now.tl-waiting .tl-dot { border-color: var(--amber-ink); }
+.tl-body { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.tl-label { font-size: 15px; font-weight: var(--fw-semibold); }
+.tl-step:not(.now) .tl-label { font-weight: var(--fw-regular); }
+.tl-step.now.tl-confirmed .tl-label { color: var(--green-ink); }
+.tl-step.now.tl-declined .tl-label { color: var(--red-ink); }
+.tl-step.now.tl-waiting .tl-label { color: var(--amber-deep); }
+.tl-meta { font-size: var(--fs-subhead); color: var(--muted); }
+.tl-sub { font-size: var(--fs-subhead); color: var(--muted); line-height: 1.35; }
 .member-text { padding: 12px 14px; font-size: 15px; white-space: pre-line; }
 .member-bump { display: flex; flex-direction: column; gap: 6px; }
 .member-bump .item-sub { margin-top: 0; text-align: center; }

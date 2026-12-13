@@ -6,8 +6,9 @@ import { dateTitle, stampOf } from './servicesFormat.js'
 
 // One person's request to serve, opened by tapping them on a service's Team tab:
 // their team and position, their answer (Not sent, Waiting, Confirmed or
-// Declined), when they were asked, when Planning Center sent it and when they
-// answered, and who scheduled them. The request's note and a decline's reason
+// Declined), and a timeline of the request: scheduled (and by whom), sent by
+// Planning Center, bumped (schedulers see the latest bump), then answered, or
+// a last open step for what it's still waiting on. The request's note and a decline's reason
 // show to Services schedulers and the person themselves (the server leaves
 // them out for everyone else).
 //   Bump (Services schedulers, a sent request still waiting): one more push
@@ -83,14 +84,18 @@ export default function MemberSheet({ member, plan, currentUserId, onClose, onOp
 
   if (!m) return <Sheet open={false} onClose={onClose} />
   const person = plan?.people?.[m.personId]
-  const [answer, answerWhy] = ANSWER[status] || ANSWER.waiting
   const first = firstName(m.name)
-  const facts = [
-    ['Answer', answer],
-    m.askedAt && ['Scheduled', stampOf(m.askedAt)],
-    status !== 'notsent' && m.sentAt && ['Request sent', stampOf(m.sentAt)],
-    m.answeredAt && [status === 'declined' ? 'Declined' : 'Confirmed', stampOf(m.answeredAt)],
-    m.askedBy && ['Scheduled by', m.askedBy],
+  const answered = status === 'confirmed' || status === 'declined'
+  // Oldest first; the last step is where the request stands now.
+  const steps = [
+    { key: 'asked', label: 'Scheduled', at: m.askedAt, by: m.askedBy },
+    status === 'notsent'
+      ? { key: 'send', label: ANSWER.notsent[0], sub: ANSWER.notsent[1], open: true }
+      : m.sentAt && { key: 'sent', label: 'Request sent', at: m.sentAt, sub: 'Planning Center sent it to them.' },
+    bump?.lastAt && { key: 'bump', label: 'Bumped', at: bump.lastAt, by: bump.by },
+    answered
+      ? { key: 'answer', label: ANSWER[status][0], at: m.answeredAt, tone: status }
+      : status === 'waiting' && { key: 'wait', label: ANSWER.waiting[0], open: true },
   ].filter(Boolean)
 
   return (
@@ -108,10 +113,20 @@ export default function MemberSheet({ member, plan, currentUserId, onClose, onOp
           <span className={`service-chip chip-${status} member-chip`}>{CHIP[status]}</span>
         </div>
 
-        <div className="item-facts">
-          {facts.map(([k, v]) => <div key={k} className="item-fact"><span>{k}</span><span>{v}</span></div>)}
-        </div>
-        {answerWhy && <p className="item-sub member-why">{answerWhy}</p>}
+        <ol className="member-timeline" aria-label="Timeline">
+          {steps.map((st, i) => (
+            <li key={st.key} className={['tl-step', st.open && 'open', i === steps.length - 1 && 'now', st.tone && `tl-${st.tone}`, !st.tone && st.open && `tl-${status}`].filter(Boolean).join(' ')}>
+              <span className="tl-dot" aria-hidden="true" />
+              <span className="tl-body">
+                <span className="tl-label">{st.label}</span>
+                {(st.at || st.by) && (
+                  <span className="tl-meta">{[st.at && stampOf(st.at), st.by && `by ${st.by}`].filter(Boolean).join(' · ')}</span>
+                )}
+                {st.sub && <span className="tl-sub">{st.sub}</span>}
+              </span>
+            </li>
+          ))}
+        </ol>
 
         {m.declineReason && (
           <div>
