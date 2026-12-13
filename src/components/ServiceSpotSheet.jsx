@@ -96,7 +96,7 @@ export default function SpotSheet({ spot, plan, onClose, onScheduled }) {
               <span>
                 <span className="spot-setting-name">Send the request now</span>
                 <span className="spot-setting-why">{sendNow
-                  ? `Planning Center asks ${first} to accept or decline.`
+                  ? `Emails ${first} the request to accept or decline, and it shows on their Planning Center schedule.`
                   : `Pencils ${first} in. Planning Center holds the request until someone sends it there.`}</span>
               </span>
               <button className={`toggle ${sendNow ? 'on' : 'off'}`} role="switch" aria-checked={sendNow}

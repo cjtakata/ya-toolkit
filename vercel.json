@@ -10,6 +10,10 @@
       "destination": "/install.html"
     },
     {
+      "source": "/serve",
+      "destination": "/api/meta?serve=1"
+    },
+    {
       "source": "/p/:id(\\d+)",
       "destination": "/guest.html"
     }

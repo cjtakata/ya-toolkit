@@ -1,5 +1,6 @@
 import { requireAuth, isAdmin } from './_lib/auth.js'
 import { askedNow, bumpStatus, bumpNow } from './_lib/serveAsks.js'
+import { emailAsk, answerPage } from './_lib/serveEmail.js'
 import { getFieldOptions, FIELD } from './_lib/pco.js'
 import { upcomingServices, serviceDetail, canEditServices, canScheduleServices, updateItem, addItem, deleteItem, reorderItems, spotCandidates, schedulePerson, unschedulePerson, answerAsk, bumpTarget, removeMember, teamPositions, openSpots, setSpotCount } from './_lib/services.js'
 
@@ -19,7 +20,10 @@ import { upcomingServices, serviceDetail, canEditServices, canScheduleServices, 
 //   (all four for Services editors only; see canEditServices)
 // GET    /api/meta?plan=<id>&team=<id>&position=<name> → who could fill that open spot
 // POST   /api/meta?plan=<id>&schedule=1  { teamId, position, personId, sendNow, note } → ask them
-//   (with sendNow, they also get a push if they have the Toolkit's notifications on)
+//   (with sendNow, the Toolkit emails them the request with Accept / Decline, and
+//   they also get a push if they have the Toolkit's notifications on)
+// GET / POST /serve?t=<signed link>&a=accept|decline → the emailed request's answer
+//   page (vercel.json → /api/meta?serve=1; no sign-in, _lib/serveEmail.js)
 // DELETE /api/meta?plan=<id>&member=<id> → Undo: take back a request just made
 //   (these three for Services schedulers and up; see canScheduleServices)
 // POST   /api/meta?plan=<id>&member=<id>&answer=accept|decline  { reason } → answer
@@ -45,6 +49,13 @@ async function cached(key, fresh, load) {
 }
 
 export default async function handler(req, res) {
+  // The page a request-to-serve email's Accept / Decline opens (/serve). No
+  // Toolkit sign-in: its signed link names the one request (_lib/serveEmail.js).
+  if (req.query?.serve && (req.method === 'GET' || req.method === 'POST')) {
+    return answerPage(req, res, { answered: plan => {
+      for (const key of _services.keys()) if (key.startsWith(`plan:${plan}:`) || key.startsWith('list:')) _services.delete(key)
+    } })
+  }
   const user = await requireAuth(req, res)
   if (!user) return
 
@@ -135,11 +146,18 @@ async function scheduleSpot(req, res, user, plan, { team, position, member }) {
     for (const key of _services.keys()) if (key.startsWith(`plan:${plan}:`) || key.startsWith('list:')) _services.delete(key)
     // A request that went out now: push it to the person (_lib/serveAsks.js).
     // A penciled-in one waits until it's sent in Planning Center.
+    // Planning Center sends no email for a request made through its API, so
+    // the Toolkit emails it too, with Accept and Decline (_lib/serveEmail.js).
+    let emailed = null
     if (req.method === 'POST' && out.sent) {
-      await askedNow({ ...out, planId: plan }, user.global_name || '')
-        .catch(err => console.error('serve push failed:', err.message))
+      const ask = { ...out, planId: plan, note: body.note }
+      const [, mail] = await Promise.all([
+        askedNow(ask, user.global_name || '').catch(err => console.error('serve push failed:', err.message)),
+        emailAsk(ask, user.global_name || '').catch(err => { console.error('serve email failed:', err.message); return { skipped: 'failed' } }),
+      ])
+      emailed = !!mail?.sent
     }
-    return res.json({ ok: true, ...out })
+    return res.json({ ok: true, ...out, ...(emailed === null ? {} : { emailed }) })
   } catch (err) {
     console.error(`meta.js ${req.method} schedule error:`, err)
     if (err.message === 'filled') return res.status(409).json({ error: 'That spot is already filled in Planning Center.' })
