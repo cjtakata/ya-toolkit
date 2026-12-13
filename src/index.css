@@ -1544,9 +1544,18 @@ a.notif-go { text-decoration: none; }
 .service-head { margin: 16px 0 0; }
 .service-sub { margin-top: 4px; font-size: var(--fs-subhead); color: var(--muted); }
 .service-content { margin-top: 22px; }
-/* The tab's content slides sideways while you swipe between Order, Team and
-   Comments (useSwipeBack.js); clip it at the screen's edge, not scroll to it. */
-.services-page-pane .home-scroll { overflow-x: hidden; }
+/* A service's Order, Team and Comments sit side by side in a track, like the
+   app's main tabs, each its own scrolling page. A swipe moves the track with the
+   finger (useSwipeBack.js); a tap or a released swipe eases it the rest of the way. */
+.svc-pager { flex: 1; min-height: 0; display: flex; position: relative; overflow: hidden; overflow: clip; }
+.svc-track {
+  flex: 1; min-width: 0; display: flex;
+  transition: transform .32s cubic-bezier(.22,.8,.24,1);
+  will-change: transform;
+}
+.svc-view { flex: 0 0 100%; min-width: 0; display: flex; flex-direction: column; overflow: hidden; }
+.svc-view, .svc-view .home-scroll { touch-action: pan-y pinch-zoom; }
+@media (prefers-reduced-motion: reduce) { .svc-track { transition: none; } }
 .service-section + .service-section { margin-top: 24px; }
 .service-counts { font-size: var(--fs-subhead); color: var(--muted); margin-bottom: 20px; }
 

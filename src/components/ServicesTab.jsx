@@ -5,6 +5,7 @@ import useAutoRefresh from './useAutoRefresh.js'
 import UpdatedLine from './UpdatedLine.jsx'
 import { keepSame } from './freshness.js'
 import useSwipeBack from './useSwipeBack.js'
+import { trackStyle } from './useSwipeTabs.js'
 import { SERVICE_VIEWS } from './TabBar.jsx'
 import Avatar from './Avatar.jsx'
 import ItemSheet from './ServiceItemSheet.jsx'
@@ -236,7 +237,11 @@ function ServicePage({ id, active, summary, view, onView, onBack, onOpenPerson, 
       .then(data => { setPlan(prev => keepSame(prev, data)); setError(''); setPlanAt(Date.now()) })
       .catch(e => { if (!quiet) setError(e.message); throw e }), [id])
   useEffect(() => { load().catch(() => {}) }, [load])
-  const ptr = usePullToSearch(onPullSearch)
+  // Each tab is its own scrolling page in a sideways track, so pull to search
+  // works at the top of each.
+  const ptrOrder = usePullToSearch(onPullSearch)
+  const ptrTeam = usePullToSearch(onPullSearch)
+  const ptrComments = usePullToSearch(onPullSearch)
 
   // Comments on this service (the Comments tab, item counts, item sheets).
   const [comments, setComments] = useState(null)
@@ -300,7 +305,7 @@ function ServicePage({ id, active, summary, view, onView, onBack, onOpenPerson, 
   // open spot sheet is up, or Undo is still on offer.
   useAutoRefresh({
     refresh: () => Promise.all([load(false, true), loadComments(true).catch(() => {})]), updatedAt: planAt,
-    paused: !active || !!itemId || !!adding || !!spot || !!member || !!needed || !!undo, kick: view,
+    paused: !active || !!itemId || !!adding || !!spot || !!member || !!needed || !!undo,
   })
   const items = plan ? plan.sections.flatMap(sec => sec.items) : []
   const openItem = adding
@@ -441,44 +446,65 @@ function ServicePage({ id, active, summary, view, onView, onBack, onOpenPerson, 
     showToast({ kind: 'answer', text: response === 'accept' ? `You're on for ${what}` : `Declined ${what}` }, 5000)
   }
 
+  // The top of the page (Services link, date, requests to serve) heads each tab.
+  const head = (
+    <>
+      <div className="page-topbar">
+        <button className="back-link" onClick={onBack}><ChevronLeft size={22} strokeWidth={2.2} />Services</button>
+        {profileButton}
+      </div>
+      <header className="section-head service-head">
+        <h1 className="section-title">{startsAt ? dateTitle(startsAt) : 'Service'}</h1>
+        {sub && <p className="service-sub">{sub}</p>}
+        <UpdatedLine at={plan && planAt} onRefresh={() => load(true)} />
+      </header>
+      {asked.map(a => <AskCard key={a.memberId} ask={a} onAnswer={answer} />)}
+    </>
+  )
+  const planState = error ? (
+    <div className="home-error">
+      {error}
+      <button className="home-link" onClick={() => load(true).catch(() => {})}><RefreshCw size={13} /> Try again</button>
+    </div>
+  ) : !plan ? (
+    <div className="home-empty home-empty-quiet"><div><span>Loading the service…</span></div></div>
+  ) : null
+  const pane = (key, ptr, body) => {
+    const off = view !== key
+    return (
+      <div className="svc-view" key={key} aria-hidden={off || undefined} inert={off ? '' : undefined}>
+        <div className="home-scroll" ref={ptr.ref}>
+          {ptr.indicator}
+          <div className="home-inner service-page">
+            {head}
+            <div className="service-content">{body}</div>
+          </div>
+        </div>
+      </div>
+    )
+  }
+
   return (
-    <div className="home-scroll" ref={ptr.ref}>
-      {ptr.indicator}
-      <div className="home-inner service-page">
-        <div className="page-topbar">
-          <button className="back-link" onClick={onBack}><ChevronLeft size={22} strokeWidth={2.2} />Services</button>
-          {profileButton}
-        </div>
-        <header className="section-head service-head">
-          <h1 className="section-title">{startsAt ? dateTitle(startsAt) : 'Service'}</h1>
-          {sub && <p className="service-sub">{sub}</p>}
-          <UpdatedLine at={plan && planAt} onRefresh={() => load(true)} />
-        </header>
-
-        {asked.map(a => <AskCard key={a.memberId} ask={a} onAnswer={answer} />)}
-
-        <div className="service-content" data-swipe-content>
-          {view === 'comments' ? (
-            <CommentsView comments={comments} error={commentsErr} onRetry={() => loadComments().catch(() => {})}
-              targets={targets}
-              currentUser={currentUser} currentUserId={currentUserId}
-              onPost={postComment} onEdit={editComment} onDelete={deleteComment} onLike={likeComment}
-              onOpenItem={itemId => { if (items.some(it => it.id === itemId)) setItemId(itemId) }} />
-          ) : error ? (
-            <div className="home-error">
-              {error}
-              <button className="home-link" onClick={() => load(true).catch(() => {})}><RefreshCw size={13} /> Try again</button>
-            </div>
-          ) : !plan ? (
-            <div className="home-empty home-empty-quiet"><div><span>Loading the service…</span></div></div>
-          ) : view === 'team' ? (
-            <TeamView plan={plan} onOpenMember={setMember} currentUserId={currentUserId} onAddToSpot={setSpot}
-              canOpen={!!plan.canSchedule && !done} onOpenSpot={setNeeded} onAddNeeded={() => setNeeded({ add: true })} />
-          ) : (
-            <OrderView plan={plan} onOpenItem={setItemId} onReorder={reorder}
-              onAdd={() => { const last = items[items.length - 1]; setAdding({ afterId: last?.id || null, afterTitle: last?.title || '' }) }} />
-          )}
-        </div>
+    <div className="svc-pager">
+      {/* Order, Team and Comments sit side by side, all drawn and loaded, like
+          the app's main tabs; the track slides between them and follows a
+          swipe (useSwipeBack.js). */}
+      <div className="svc-track" data-view-track style={trackStyle(Math.max(0, VIEW_KEYS.indexOf(view)))}>
+        {pane('order', ptrOrder, planState || (
+          <OrderView plan={plan} onOpenItem={setItemId} onReorder={reorder}
+            onAdd={() => { const last = items[items.length - 1]; setAdding({ afterId: last?.id || null, afterTitle: last?.title || '' }) }} />
+        ))}
+        {pane('team', ptrTeam, planState || (
+          <TeamView plan={plan} onOpenMember={setMember} currentUserId={currentUserId} onAddToSpot={setSpot}
+            canOpen={!!plan.canSchedule && !done} onOpenSpot={setNeeded} onAddNeeded={() => setNeeded({ add: true })} />
+        ))}
+        {pane('comments', ptrComments, (
+          <CommentsView comments={comments} error={commentsErr} onRetry={() => loadComments().catch(() => {})}
+            targets={targets}
+            currentUser={currentUser} currentUserId={currentUserId}
+            onPost={postComment} onEdit={editComment} onDelete={deleteComment} onLike={likeComment}
+            onOpenItem={itemId => { if (items.some(it => it.id === itemId)) setItemId(itemId) }} />
+        ))}
       </div>
       <ItemSheet item={openItem} plan={plan} canEdit={!!plan?.canEdit}
         onClose={closeSheet} onSave={saveItem} onSaved={onSaved}
