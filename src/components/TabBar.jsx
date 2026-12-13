@@ -90,7 +90,7 @@ export default function TabBar({ tab, onChange, user, badge = 0, serviceBadge = 
           })}
         </div>
         <div className="bar-set bar-svc" role="tablist" aria-label="Service" aria-hidden={inService ? undefined : true} inert={inService ? undefined : ''}>
-          <span className="tabbar-thumb" aria-hidden="true" style={thumbStyle(svcIndex, SERVICE_VIEWS.length, 4, GROW)} />
+          <span className="tabbar-thumb" data-view-thumb data-grow={GROW} aria-hidden="true" style={thumbStyle(svcIndex, SERVICE_VIEWS.length, 4, GROW)} />
           {SERVICE_VIEWS.map(({ key, label, Icon }) => {
             const on = svc.view === key
             return (
