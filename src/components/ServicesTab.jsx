@@ -200,14 +200,22 @@ function ServiceList({ when, onWhen, list, error, onRetry, onOpen, updatedAt, on
   )
 }
 
-// comments: how many comments the service has (a bubble when there are any);
-// fresh: something new in them for you, which fills the bubble in.
+// One service in the list, with nothing on the right but the chevron, so the
+// time and counts keep the row's width and don't wrap:
+//   Thursday · 7:00 PM  [speech bubble] 2      the comment count, when there are any
+//   Speaker · 9 scheduled · 7 open             your role first: blue once you've
+//                                              accepted, amber while you're asked;
+//                                              open spots amber when you're not on it
+// comments: how many comments the service has; fresh: something new in them
+// for you (mention, reply or new comments), which turns the count blue.
 function ServiceRow({ s, past, onOpen, comments = 0, fresh = false }) {
-  const sub = past
+  const counts = past
     ? (s.scheduled ? `${s.scheduled} served` : 'Nobody scheduled')
-    : s.scheduled
-    ? `${s.scheduled} scheduled${s.open ? ` · ${s.open} ${s.open === 1 ? 'spot' : 'spots'} open` : ''}`
-    : s.open ? `Nobody scheduled · ${s.open} open` : 'Nobody scheduled yet'
+    : s.scheduled ? `${s.scheduled} scheduled` : s.open ? 'Nobody scheduled' : 'Nobody scheduled yet'
+  const open = !past && s.open ? `${s.open} open` : ''
+  const role = s.me ? (s.me.positions[0] || 'You') : ''
+  const asked = !!s.me && !past && !s.me.confirmed
+  const roleLabel = asked && s.me.asked?.length ? `Asked · ${role}` : role
   return (
     <button className="service-row" onClick={onOpen}>
       <span className="service-date" aria-hidden="true">
@@ -215,22 +223,21 @@ function ServiceRow({ s, past, onOpen, comments = 0, fresh = false }) {
         <span className="service-date-day">{dayOf(s.startsAt)}</span>
       </span>
       <span className="service-row-main">
-        <span className="service-row-title">{weekdayOf(s.startsAt)} · {timeOf(s.startsAt)}</span>
-        <span className="service-row-sub">{s.title ? `${s.title} · ` : ''}{sub}</span>
+        <span className="service-row-head">
+          <span className="service-row-title">{weekdayOf(s.startsAt)} · {timeOf(s.startsAt)}</span>
+          {comments > 0 && (
+            <span className={`service-comments${fresh ? ' fresh' : ''}`}
+              aria-label={`${comments} ${comments === 1 ? 'comment' : 'comments'}${fresh ? ', new for you' : ''}`}>
+              <MessageCircle size={13} strokeWidth={2.4} aria-hidden="true" />{comments}
+            </span>
+          )}
+        </span>
+        <span className="service-row-sub">
+          {s.me && <><span className={`service-role${asked ? ' asked' : ''}`}>{roleLabel}</span> · </>}
+          {s.title ? `${s.title} · ` : ''}{counts}
+          {open && <> · <span className={s.me ? '' : 'service-open'}>{open}</span></>}
+        </span>
       </span>
-      {s.me ? (
-        <span className={`service-chip ${s.me.confirmed || past ? 'chip-you' : 'chip-ask'}`}>
-          {!past && s.me.asked?.length ? 'Asked' : 'You'}{s.me.positions.length ? ` · ${s.me.positions[0]}` : ''}
-        </span>
-      ) : s.open && !past ? (
-        <span className="service-chip chip-ask">{s.open} open</span>
-      ) : null}
-      {comments > 0 && (
-        <span className={`service-comments${fresh ? ' fresh' : ''}`}
-          aria-label={`${comments} ${comments === 1 ? 'comment' : 'comments'}${fresh ? ', new for you' : ''}`}>
-          <MessageCircle size={12} strokeWidth={2.4} aria-hidden="true" />{comments}
-        </span>
-      )}
       <ChevronRight size={16} className="service-row-chev" aria-hidden="true" />
     </button>
   )

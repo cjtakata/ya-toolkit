@@ -1526,18 +1526,20 @@ a.notif-go { text-decoration: none; }
   flex-shrink: 0; white-space: nowrap; border-radius: var(--r-pill); padding: 3px 9px;
   font-size: var(--fs-caption); font-weight: var(--fw-bold);
 }
-.chip-you       { background: var(--primary-light); color: var(--primary-ink); }
-.chip-ask       { background: var(--amber-soft); color: var(--amber-deep); }
 .chip-confirmed { background: var(--green-soft); color: var(--green-ink); }
 .chip-waiting   { background: var(--amber-soft); color: var(--amber-deep); }
 .chip-declined  { background: var(--red-bg); color: var(--red-ink); }
-/* Comments on a service, on its row in the list: gray, or filled in when
-   something in them is new for you. */
+/* A service's row in the list (ServiceRow): the comment count beside the
+   time (gray, blue when something there is new for you), and your role or
+   the open spots in the second line. */
+.service-row-head { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .service-comments {
-  flex-shrink: 0; display: inline-flex; align-items: center; gap: 3px; padding: 3px 8px; border-radius: var(--r-pill);
-  background: var(--bg); color: var(--muted); font-size: var(--fs-caption); font-weight: var(--fw-bold);
+  flex-shrink: 0; display: inline-flex; align-items: center; gap: 3px;
+  color: var(--muted); font-size: var(--fs-caption); font-weight: var(--fw-bold);
 }
-.service-comments.fresh { background: var(--primary); color: #fff; }
+.service-comments.fresh { color: var(--primary); }
+.service-role { color: var(--primary-ink); font-weight: var(--fw-semibold); }
+.service-role.asked, .service-open { color: var(--amber-deep); font-weight: var(--fw-semibold); }
 
 /* A service's page: "< Services", the date, Order | Team, then the content,
    with more room between them than the list pages. */
