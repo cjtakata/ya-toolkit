@@ -5,7 +5,8 @@
 // mentions). Each comment shows the signed-in leader's real name.
 //
 // Every record carries a type ('service-comment', and the files around them
-// 'service-comments', 'service-comments-index', 'service-comments-seen'), and
+// 'service-comments', 'service-comments-index', 'service-comments-seen',
+// 'service-comments-counts'), and
 // everything sits under one prefix, service-comments/, so all of it can be
 // found and deleted at once: purgeServiceComments() below, or delete that
 // prefix in the Vercel Blob store. Layout and unread rules: api/_lib/push.js
@@ -38,6 +39,7 @@ export const MAX_MENTIONS = 5
 const MAX_PER_PLAN = 500
 const RECENT_PER_PLAN = 40
 export const planPath = planId => `${SERVICE_COMMENTS_PREFIX}plans/${planId}.json`
+export const COUNTS_PATH = `${SERVICE_COMMENTS_PREFIX}counts.json`
 const ID = /^\d+$/
 
 const shortQuote = text => {
@@ -54,6 +56,39 @@ export async function readThread(planId) {
   return { type: 'service-comments', planId: String(planId), comments: Array.isArray(t?.comments) ? t.comments : [] }
 }
 const saveThread = (planId, thread) => kvWrite(planPath(planId), { ...thread, type: 'service-comments', planId: String(planId) })
+
+// How many comments (replies included) each service has, for the count on
+// its row in the Services list. One small file, read once for the whole list:
+//   service-comments/counts.json  { type: 'service-comments-counts', plans: { <planId>: n } }
+// Each save writes that service's full count (not +1), so a missed write puts
+// itself right on the next comment. If the file is missing (comments from
+// before it existed, or after a bulk delete), it's rebuilt from the threads.
+const COUNTS_MS = 20_000
+let _counts = null   // { at, plans }
+export async function commentCounts(fresh = false) {
+  if (!storeReady()) return {}
+  if (!fresh && _counts && Date.now() - _counts.at < COUNTS_MS) return _counts.plans
+  let plans = (await kvRead(COUNTS_PATH))?.plans
+  if (!plans) {
+    plans = {}
+    for (const p of await kvList(`${SERVICE_COMMENTS_PREFIX}plans/`)) {
+      const t = await kvRead(p)
+      const n = (t?.comments || []).filter(c => c.type === SERVICE_COMMENT_TYPE).length
+      if (t?.planId && n) plans[String(t.planId)] = n
+    }
+    await kvWrite(COUNTS_PATH, { type: 'service-comments-counts', plans })
+  }
+  _counts = { at: Date.now(), plans }
+  return plans
+}
+async function setCommentCount(planId, n) {
+  const plans = { ...(await commentCounts(true)) }
+  if (n > 0) plans[String(planId)] = n
+  else delete plans[String(planId)]
+  await kvWrite(COUNTS_PATH, { type: 'service-comments-counts', plans })
+  _counts = { at: Date.now(), plans }
+}
+export function __resetCommentCounts() { _counts = null }
 
 // What the app gets for one comment.
 export function shapeComment(c, user, admin = false) {
@@ -193,6 +228,7 @@ export async function addComment(user, planId, input = {}, deps = {}) {
   const latest = await readThread(planId)
   latest.comments.push(comment)
   await saveThread(planId, latest)
+  await setCommentCount(planId, latest.comments.length).catch(err => console.error('comment count failed:', err.message))
 
   const service = dayOf(plan.startsAt)
   const who = commentRecipients({ authorId, tagged, replyTo: parent?.authorId })
@@ -268,6 +304,7 @@ export async function deleteComment(user, planId, commentId, admin = false) {
   const gone = new Set([c.id, ...thread.comments.filter(x => x.parentId === c.id).map(x => x.id)])
   thread.comments = thread.comments.filter(x => !gone.has(x.id))
   await saveThread(planId, thread)
+  await setCommentCount(planId, thread.comments.length).catch(err => console.error('comment count failed:', err.message))
   await updateIndex(String(planId), {}, recent => recent.filter(r => !gone.has(r.id)))
     .catch(err => console.error('comment index failed:', err.message))
   return [...gone]
@@ -305,6 +342,7 @@ export async function purgeServiceComments({ dryRun = true } = {}) {
   if (!dryRun) {
     for (const [p, left] of rewrites) await kvWrite(p, { unread: left })
     await kvDelete(files)
+    _counts = null
   }
   return { files: files.length, comments, unreadEntries, deleted: !dryRun }
 }
