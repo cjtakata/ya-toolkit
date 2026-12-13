@@ -591,7 +591,8 @@ function AuthenticatedApp({ user, onUserChange, onLogout }) {
           </div>
         </div>
         </div>
-        <TabBar tab={tab} onChange={changeTab} user={user} badge={waitingCount} serviceBadge={asks.length} />
+        <TabBar tab={tab} onChange={changeTab} user={user} badge={waitingCount} serviceBadge={asks.length}
+          away={tab === 'services' && !!service} />
         </div>
         {!isPhone && <DetailPanel {...detailProps(selectedPerson)} />}
       </div>

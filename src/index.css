@@ -300,6 +300,11 @@ svg.lucide { vertical-align: middle; }
   font-variant-numeric: tabular-nums;
 }
 .tabbar-btn.active .tabbar-badge { margin-left: 3px; }
+/* A service's page is open: the tab bar slides down out of the way, and the
+   page's own bar (.svcbar) takes its spot. */
+.tabbar-row { transition: transform .34s cubic-bezier(.22,.8,.24,1), opacity .24s; }
+.tabbar-away .tabbar-row { transform: translateY(calc(100% + var(--tabbar-gap) + 16px)); opacity: 0; pointer-events: none; }
+@media (prefers-reduced-motion: reduce) { .tabbar-row { transition: none; } }
 
 /* ── Section headings (top of each page) ─────────────────── */
 .section-head { margin-bottom: 16px; }
@@ -1508,8 +1513,6 @@ a.notif-go { text-decoration: none; }
 }
 .service-head { margin: 16px 0 0; }
 .service-sub { margin-top: 4px; font-size: var(--fs-subhead); color: var(--muted); }
-.service-tabs { margin-top: 20px; }
-.service-tabs .range-tab { padding-top: 8px; padding-bottom: 8px; font-size: var(--fs-subhead); }
 .service-content { margin-top: 22px; }
 .service-section + .service-section { margin-top: 24px; }
 .service-counts { font-size: var(--fs-subhead); color: var(--muted); margin-bottom: 20px; }
@@ -1778,12 +1781,27 @@ button.spot-person:active { background: var(--bg); }
 .order-hint { margin: 14px 4px 0; font-size: var(--fs-footnote); color: var(--muted); text-align: center; }
 .order-hint + .order-add { margin-top: 10px; }
 
-/* ── Comments on a service (ServiceComments.jsx) ─────────── */
-.range-tab .tab-count {
-  display: inline-block; margin-left: 6px; min-width: 18px; padding: 0 6px; border-radius: var(--r-pill);
-  background: var(--bg); color: var(--muted); font-size: var(--fs-caption); font-weight: var(--fw-bold); line-height: 18px;
+/* ── A service's own bottom bar: Back + Order · Team · Comments (ServiceBar) ── */
+.svcbar {
+  position: absolute; left: 0; right: 0; bottom: var(--tabbar-gap); z-index: 150;
+  display: flex; align-items: center; justify-content: center; gap: 10px;
+  padding: 0 max(16px, env(safe-area-inset-left)) 0 max(16px, env(safe-area-inset-right));
 }
-.range-tab .tab-count-new { background: var(--primary); color: #fff; }
+.svcbar-row { max-width: 300px; }
+.svcbar-back {
+  flex-shrink: 0; width: 52px; height: 52px; border-radius: 50%; cursor: pointer;
+  display: flex; align-items: center; justify-content: center; color: var(--text);
+  background: color-mix(in srgb, var(--surface) 82%, transparent);
+  -webkit-backdrop-filter: saturate(180%) blur(20px); backdrop-filter: saturate(180%) blur(20px);
+  border: 1px solid color-mix(in srgb, var(--border) 80%, transparent);
+  box-shadow: 0 8px 28px rgba(0,0,0,.14), 0 1px 3px rgba(0,0,0,.08);
+  -webkit-tap-highlight-color: transparent; transition: transform .15s;
+}
+.svcbar-back:active { transform: scale(.94); }
+.svcbar-count { background: var(--border); color: var(--muted); }
+.svcbar-count-new { background: var(--primary); color: #fff; }
+
+/* ── Comments on a service (ServiceComments.jsx) ─────────── */
 .svc-compose { margin-bottom: 18px; }
 .svc-compose .note-compose { margin-bottom: 0; }
 .svc-compose .note-compose-input, .svc-edit .note-compose-input { font-size: var(--fs-body); }  /* 16px stops iOS zoom-on-focus */

@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { ChevronLeft, ChevronRight, RefreshCw, CalendarX, Plus } from 'lucide-react'
+import { ChevronLeft, ChevronRight, RefreshCw, CalendarX, Plus, ListOrdered, Users, MessageSquare } from 'lucide-react'
 import usePullToSearch from './usePullToSearch.jsx'
 import useAutoRefresh from './useAutoRefresh.js'
 import UpdatedLine from './UpdatedLine.jsx'
 import { keepSame } from './freshness.js'
 import useSwipeBack from './useSwipeBack.js'
+import { thumbStyle } from './useSwipeTabs.js'
 import Avatar from './Avatar.jsx'
 import ItemSheet from './ServiceItemSheet.jsx'
 import useDragOrder from './useDragOrder.js'
@@ -21,8 +22,10 @@ import { weekdayOf, monthOf, dayOf, dateTitle, timeOf, shortTime, minutes, listO
 //   editors can edit its details there (ServiceItemSheet.jsx), with Undo, add
 //   a new item below it or at the end of the order, delete it (after a
 //   confirm, since Planning Center can't bring it back), and move one by
-//   pressing and holding it, then dragging it (useDragOrder.js), with Undo. The page replaces the list inside this tab, so the
-//   tab bar stays, and "< Services" goes back. Tapping someone on Team opens
+//   pressing and holding it, then dragging it (useDragOrder.js), with Undo. The page slides in over the list inside this tab.
+//   Its tabs (Order · Team · Comments) are its own bottom bar, with a Back
+//   button, in the tab bar's spot (ServiceBar below); the app's tab bar slides
+//   away until you leave. "< Services" at the top, Back, or a swipe right goes back. Tapping someone on Team opens
 //   their request to serve in a sheet (ServiceMemberSheet.jsx): their answer,
 //   when they were asked, Bump for schedulers, and View profile, which opens
 //   their profile sheet like anywhere else in the app. Open spots show inside
@@ -215,7 +218,6 @@ async function sendComment(body) {
   return data
 }
 
-const TAB_LABEL = { order: 'Order', team: 'Team', comments: 'Comments' }
 
 function ServicePage({ id, active, summary, view, onView, onBack, onOpenPerson, onPullSearch, profileButton, currentUserId, onAnswered,
   currentUser, viewOnly, leaders, unread, onCommentsRead }) {
@@ -430,7 +432,7 @@ function ServicePage({ id, active, summary, view, onView, onBack, onOpenPerson, 
     showToast({ kind: 'answer', text: response === 'accept' ? `You're on for ${what}` : `Declined ${what}` }, 5000)
   }
 
-  return (
+  return (<>
     <div className="home-scroll" ref={ptr.ref}>
       {ptr.indicator}
       <div className="home-inner service-page">
@@ -445,19 +447,6 @@ function ServicePage({ id, active, summary, view, onView, onBack, onOpenPerson, 
         </header>
 
         {asked.map(a => <AskCard key={a.memberId} ask={a} onAnswer={answer} />)}
-
-        <div className="range-tabs service-tabs" role="tablist" aria-label="Service">
-          {['order', 'team', 'comments'].map(v => (
-            <button key={v} role="tab" aria-selected={view === v}
-              className={`range-tab${view === v ? ' active' : ''}`} onClick={() => onView(v)}>
-              {TAB_LABEL[v]}
-              {v === 'comments' && comments?.length > 0 && (
-                <span className={`tab-count${unreadHere.length ? ' tab-count-new' : ''}`}
-                  aria-label={unreadHere.length ? `${comments.length}, new ones waiting` : String(comments.length)}>{comments.length}</span>
-              )}
-            </button>
-          ))}
-        </div>
 
         <div className="service-content">
           {view === 'comments' ? (
@@ -499,6 +488,51 @@ function ServicePage({ id, active, summary, view, onView, onBack, onOpenPerson, 
         </div>
       )}
     </div>
+    <ServiceBar view={view} onView={onView} onBack={onBack} count={comments?.length || 0} fresh={unreadHere.length > 0} />
+  </>)
+}
+
+// The page's own bottom bar: Back, then Order · Team · Comments, where the
+// app's tab bar sits on other pages (that bar slides away while a service is
+// open: TabBar's `away`). It rides on the page, so it slides in with it and
+// follows a swipe back. Like the tab bar, the tab you're on opens wider with
+// its name beside the icon. Comments shows how many there are, in indigo when
+// some are new to you.
+const SERVICE_VIEWS = [
+  { key: 'order',    label: 'Order',    Icon: ListOrdered },
+  { key: 'team',     label: 'Team',     Icon: Users },
+  { key: 'comments', label: 'Comments', Icon: MessageSquare },
+]
+const BAR_GROW = 1.8
+
+function ServiceBar({ view, onView, onBack, count, fresh }) {
+  const index = Math.max(0, SERVICE_VIEWS.findIndex(v => v.key === view))
+  return (
+    <nav className="svcbar" aria-label="This service">
+      <button className="svcbar-back" onClick={onBack} aria-label="Back to Services">
+        <ChevronLeft size={24} strokeWidth={2.4} />
+      </button>
+      <div className="tabbar-row svcbar-row" role="tablist" aria-label="Service">
+        <span className="tabbar-thumb" aria-hidden="true" style={thumbStyle(index, SERVICE_VIEWS.length, 4, BAR_GROW)} />
+        {SERVICE_VIEWS.map(({ key, label, Icon }) => {
+          const on = view === key
+          return (
+            <button key={key} role="tab" aria-selected={on} aria-label={label}
+              style={{ flexGrow: on ? BAR_GROW : 1 }}
+              className={`tabbar-btn${on ? ' active' : ''}`} onClick={() => onView(key)}>
+              <span className="tabbar-content">
+                <span className="tabbar-icon"><Icon size={22} strokeWidth={on ? 2.4 : 2} /></span>
+                <span className="tabbar-label" aria-hidden="true">{label}</span>
+                {key === 'comments' && count > 0 && (
+                  <span className={`tabbar-badge svcbar-count${fresh ? ' svcbar-count-new' : ''}`}
+                    aria-label={fresh ? `${count} comments, new ones waiting` : `${count} comments`}>{count > 99 ? '99+' : count}</span>
+                )}
+              </span>
+            </button>
+          )
+        })}
+      </div>
+    </nav>
   )
 }
 
