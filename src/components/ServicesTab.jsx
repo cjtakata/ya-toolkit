@@ -10,6 +10,7 @@ import ItemSheet from './ServiceItemSheet.jsx'
 import useDragOrder from './useDragOrder.js'
 import SpotSheet from './ServiceSpotSheet.jsx'
 import MemberSheet from './ServiceMemberSheet.jsx'
+import NeededSheet from './ServiceNeededSheet.jsx'
 import CommentsView from './ServiceComments.jsx'
 import { commentTargets } from './serviceComments.js'
 import { weekdayOf, monthOf, dayOf, dateTitle, timeOf, shortTime, minutes, listOf } from './servicesFormat.js'
@@ -27,6 +28,9 @@ import { weekdayOf, monthOf, dayOf, dateTitle, timeOf, shortTime, minutes, listO
 //   their profile sheet like anywhere else in the app. Open spots show inside
 //   their team; Services schedulers get Add on each one, which opens a sheet
 //   to pick someone and ask them (ServiceSpotSheet.jsx), with Undo.
+//   Schedulers can also open a needed position (Add a needed position at the
+//   bottom), and tap an open spot to change how many or remove it
+//   (ServiceNeededSheet.jsx), with Undo.
 //   A third tab, Comments (ServiceComments.jsx), holds the leaders' and
 //   team's comments on the service in one feed, kept in the Toolkit only.
 // Data: /api/meta?services=1 (or =past) and /api/meta?plan=<id> (api/_lib/services.js);
@@ -278,13 +282,14 @@ function ServicePage({ id, active, summary, view, onView, onBack, onOpenPerson, 
   const [undo, setUndo] = useState(null)       // { kind, itemId, memberId, title, back, current, busy, error }
   const [spot, setSpot] = useState(null)       // the open spot being filled: { teamId, team, position, open }
   const [member, setMember] = useState(null)   // the person on the team whose request is open in a sheet
+  const [needed, setNeeded] = useState(null)   // { add: true } or the open spot being changed
   const undoTimer = useRef(null)
   useEffect(() => () => clearTimeout(undoTimer.current), [])
   // Keep the page up to date while it's on screen, but not while an item or
   // open spot sheet is up, or Undo is still on offer.
   useAutoRefresh({
     refresh: () => Promise.all([load(false, true), loadComments(true).catch(() => {})]), updatedAt: planAt,
-    paused: !active || !!itemId || !!adding || !!spot || !!member || !!undo, kick: view,
+    paused: !active || !!itemId || !!adding || !!spot || !!member || !!needed || !!undo, kick: view,
   })
   const items = plan ? plan.sections.flatMap(sec => sec.items) : []
   const openItem = adding
@@ -351,13 +356,49 @@ function ServicePage({ id, active, summary, view, onView, onBack, onOpenPerson, 
     await load(true).catch(() => {})
     if (!r.ok) throw new Error(data.error || "Couldn't undo that in Planning Center.")
   }
+  // Open spots: open new ones, change how many, or remove them. One write
+  // through /api/meta?plan=&needed=, then the page reloads.
+  const sendNeeded = async (method, body) => {
+    const r = await fetch(`/api/meta?plan=${id}&needed=${method === 'POST' ? 'new' : body.neededId}`, {
+      method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+    })
+    const data = await r.json().catch(() => ({}))
+    await load(true).catch(() => {})
+    if (!r.ok) throw Object.assign(new Error(data.error || "Couldn't save the open spots to Planning Center."), { status: r.status })
+    return data
+  }
+  const spotsWord = n => `${n} ${n === 1 ? 'spot' : 'spots'}`
+  const saveNeeded = async (action, body) => {
+    if (action === 'open') {
+      const r = await sendNeeded('POST', body)
+      // Undo puts the count back (removing the position if it wasn't open before).
+      showToast({ kind: 'needed', neededId: r.neededId, back: r.before, current: r.quantity,
+        teamId: r.teamId, position: r.position,
+        text: r.before ? `${r.position} now has ${spotsWord(r.quantity)} open` : `Opened ${spotsWord(r.quantity)} for ${r.position}` })
+      return
+    }
+    const { spot, quantity } = body
+    const r = quantity === 0
+      ? await sendNeeded('DELETE', { neededId: spot.id, before: spot.quantity })
+      : await sendNeeded('PATCH', { neededId: spot.id, quantity, before: spot.quantity })
+    showToast({ kind: 'needed', neededId: r.neededId, back: r.before, current: r.quantity,
+      teamId: r.teamId || spot.teamId, position: r.position || spot.position,
+      text: quantity === 0 ? `Removed the open ${r.position || spot.position} ${r.before === 1 ? 'spot' : 'spots'}` : `${r.position || spot.position} now has ${spotsWord(quantity)} open` })
+  }
+  const undoNeeded = u => {
+    if (u.current === 0) return sendNeeded('POST', { teamId: u.teamId, position: u.position, quantity: u.back })
+    if (u.back === 0) return sendNeeded('DELETE', { neededId: u.neededId, before: u.current })
+    return sendNeeded('PATCH', { neededId: u.neededId, quantity: u.back, before: u.current })
+  }
+  const canUndo = u => !!(u.itemId || u.memberId || (u.kind === 'needed' && (u.neededId || u.current === 0)))
   const doUndo = async () => {
-    if (!undo || undo.busy || !(undo.itemId || undo.memberId)) return
+    if (!undo || undo.busy || !canUndo(undo)) return
     clearTimeout(undoTimer.current)
     setUndo(u => ({ ...u, busy: true }))
     try {
       if (undo.kind === 'move') await send('PUT', null, { ids: undo.back, before: undo.current })
       else if (undo.kind === 'schedule') await unschedule(undo.memberId)
+      else if (undo.kind === 'needed') await undoNeeded(undo)
       else if (undo.kind === 'add') await send('DELETE', undo.itemId, { before: { title: undo.title } })
       else await send('PATCH', undo.itemId, { changes: undo.back, before: undo.current })
       setUndo(null)
@@ -433,7 +474,8 @@ function ServicePage({ id, active, summary, view, onView, onBack, onOpenPerson, 
           ) : !plan ? (
             <div className="home-empty home-empty-quiet"><div><span>Loading the service…</span></div></div>
           ) : view === 'team' ? (
-            <TeamView plan={plan} onOpenMember={setMember} currentUserId={currentUserId} onAddToSpot={setSpot} />
+            <TeamView plan={plan} onOpenMember={setMember} currentUserId={currentUserId} onAddToSpot={setSpot}
+              canOpen={!!plan.canSchedule && !done} onOpenSpot={setNeeded} onAddNeeded={() => setNeeded({ add: true })} />
           ) : (
             <OrderView plan={plan} onOpenItem={setItemId} onReorder={reorder}
               onAdd={() => { const last = items[items.length - 1]; setAdding({ afterId: last?.id || null, afterTitle: last?.title || '' }) }} />
@@ -446,12 +488,14 @@ function ServicePage({ id, active, summary, view, onView, onBack, onOpenPerson, 
         onAddBelow={it => { setItemId(null); setAdding({ afterId: it.id, afterTitle: it.title }) }}
  />
       <SpotSheet spot={spot} plan={plan} onClose={() => setSpot(null)} onScheduled={onScheduled} />
+      <NeededSheet needed={needed} plan={plan} onClose={() => setNeeded(null)} onSave={saveNeeded}
+        onFill={n => { setNeeded(null); setSpot({ teamId: n.teamId, team: n.team, position: n.position, open: n.quantity }) }} />
       <MemberSheet member={member} plan={plan} currentUserId={currentUserId}
         onClose={() => setMember(null)} onOpenPerson={onOpenPerson} />
       {undo && (
         <div className="service-toast" role="status">
           <span>{undo.error || (undo.busy ? 'Undoing…' : undo.text)}</span>
-          {!undo.error && !undo.busy && (undo.itemId || undo.memberId) && undo.kind !== 'delete' && <button onClick={doUndo}>Undo</button>}
+          {!undo.error && !undo.busy && canUndo(undo) && undo.kind !== 'delete' && <button onClick={doUndo}>Undo</button>}
         </div>
       )}
     </div>
@@ -556,8 +600,10 @@ function OrderItem({ it, timed, movable, onOpen }) {
 const STATUS_LABEL = { confirmed: 'Confirmed', waiting: 'Waiting', declined: 'Declined' }
 
 // Everyone scheduled, by team, with each team's open spots at the end of it.
-// Tapping someone opens their request to serve. Schedulers get Add on an open spot.
-function TeamView({ plan, onOpenMember, currentUserId, onAddToSpot }) {
+// Tapping someone opens their request to serve. Schedulers get Add on an open spot,
+// can tap the spot to change how many are open, and can open a needed position
+// from the button at the bottom (canOpen: schedulers, before the service).
+function TeamView({ plan, onOpenMember, currentUserId, onAddToSpot, canOpen, onOpenSpot, onAddNeeded }) {
   const going = plan.team.filter(m => m.status !== 'declined')
   const confirmed = going.filter(m => m.status === 'confirmed').length
   const waiting = going.length - confirmed
@@ -578,8 +624,16 @@ function TeamView({ plan, onOpenMember, currentUserId, onAddToSpot }) {
   for (const m of plan.team) teamFor(m.team, m.teamId).members.push(m)
   for (const n of plan.needed || []) teamFor(n.team || 'Team', n.teamId).spots.push(n)
 
+  const addNeeded = canOpen && (
+    <button className="order-add team-add-needed" onClick={onAddNeeded}><Plus size={17} strokeWidth={2.4} />Add a needed position</button>
+  )
   if (!plan.team.length && !open) {
-    return <div className="home-empty home-empty-quiet"><div><span>Nobody is scheduled for this service yet.</span></div></div>
+    return (
+      <>
+        <div className="home-empty home-empty-quiet"><div><span>Nobody is scheduled for this service yet.</span></div></div>
+        {addNeeded}
+      </>
+    )
   }
 
   return (
@@ -606,22 +660,33 @@ function TeamView({ plan, onOpenMember, currentUserId, onAddToSpot }) {
               const cls = `team-row${m.status === 'declined' ? ' team-declined' : ''}`
               return <button key={m.id} className={cls} onClick={() => onOpenMember(m)}>{body}</button>
             })}
-            {t.spots.map(n => (
+            {t.spots.map(n => {
+              const inner = (
+                <>
+                  <span className="avatar team-avatar team-open-avatar" aria-hidden="true"><Plus size={16} strokeWidth={2.4} /></span>
+                  <span className="team-main">
+                    <span className="team-name">{n.position}</span>
+                    <span className="team-pos">{n.quantity > 1 ? `${n.quantity} open` : 'Open'}</span>
+                  </span>
+                </>
+              )
+              return (
               <div key={n.id || `${t.name}-${n.position}`} className="team-row team-open">
-                <span className="avatar team-avatar team-open-avatar" aria-hidden="true"><Plus size={16} strokeWidth={2.4} /></span>
-                <span className="team-main">
-                  <span className="team-name">{n.position}</span>
-                  <span className="team-pos">{n.quantity > 1 ? `${n.quantity} open` : 'Open'}</span>
-                </span>
+                {canOpen && n.id
+                  ? <button className="team-open-main" aria-label={`${n.position}, ${n.quantity} open. Change how many`}
+                      onClick={() => onOpenSpot({ ...n, team: n.team || t.name, teamId: n.teamId || t.teamId })}>{inner}</button>
+                  : inner}
                 {plan.canSchedule && t.teamId && (
                   <button className="team-add" aria-label={`Add someone for ${n.position}`}
                     onClick={() => onAddToSpot({ teamId: t.teamId, team: t.name, position: n.position, open: n.quantity })}>Add</button>
                 )}
               </div>
-            ))}
+              )
+            })}
           </div>
         </section>
       ))}
+      {addNeeded}
     </>
   )
 }

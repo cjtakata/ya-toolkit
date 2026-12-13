@@ -1,7 +1,7 @@
 import { requireAuth, isAdmin } from './_lib/auth.js'
 import { askedNow, bumpStatus, bumpNow } from './_lib/serveAsks.js'
 import { getFieldOptions, FIELD } from './_lib/pco.js'
-import { upcomingServices, serviceDetail, canEditServices, canScheduleServices, updateItem, addItem, deleteItem, reorderItems, spotCandidates, schedulePerson, unschedulePerson, answerAsk, bumpTarget } from './_lib/services.js'
+import { upcomingServices, serviceDetail, canEditServices, canScheduleServices, updateItem, addItem, deleteItem, reorderItems, spotCandidates, schedulePerson, unschedulePerson, answerAsk, bumpTarget, teamPositions, openSpots, setSpotCount } from './_lib/services.js'
 
 // GET /api/meta → the Crew and YA Status options, straight from PCO, so the
 // pickers always match what /api/person will accept.
@@ -24,6 +24,10 @@ import { upcomingServices, serviceDetail, canEditServices, canScheduleServices, 
 //   (these three for Services schedulers and up; see canScheduleServices)
 // POST   /api/meta?plan=<id>&member=<id>&answer=accept|decline  { reason } → answer
 //   your own request to serve (anyone, for their own request only)
+// GET    /api/meta?positions=1 → the service type's teams and their positions (schedulers)
+// POST   /api/meta?plan=<id>&needed=new  { teamId, positionId | position, quantity } → open more spots
+// PATCH  /api/meta?plan=<id>&needed=<id>  { quantity, before } → change how many are open
+// DELETE /api/meta?plan=<id>&needed=<id>  { before } → remove those open spots
 // GET    /api/meta?plan=<id>&member=<id>&bump=1 → can this waiting request be bumped now
 // POST   /api/meta?plan=<id>&member=<id>&bump=1 → bump it: one more push to them
 //   (both for Services schedulers and up; at most once every 12 hours per request)
@@ -42,7 +46,9 @@ export default async function handler(req, res) {
   const user = await requireAuth(req, res)
   if (!user) return
 
-  const { services, plan, item, fresh, team, position, schedule, member, answer, bump } = req.query || {}
+  const { services, plan, item, fresh, team, position, schedule, member, answer, bump, needed, positions } = req.query || {}
+  if (positions && req.method === 'GET') return listPositions(req, res, user)
+  if (plan && needed && ['POST', 'PATCH', 'DELETE'].includes(req.method)) return neededSpot(req, res, user, String(plan), String(needed))
   if (plan && member && bump && (req.method === 'GET' || req.method === 'POST')) return bumpRequest(req, res, user, String(plan), String(member))
   if (plan && member && answer && req.method === 'POST') return answerRequest(req, res, user, String(plan), String(member), String(answer))
   if (plan && ((req.method === 'GET' && team) || (req.method === 'POST' && schedule) || (req.method === 'DELETE' && member))) {
@@ -141,6 +147,45 @@ async function scheduleSpot(req, res, user, plan, { team, position, member }) {
     if (err.message === 'bad spot' || err.message === 'bad plan') return res.status(400).json({ error: "That spot can't be filled here." })
     if (/^PCO 40[13]/.test(err.message)) return res.status(502).json({ error: "Planning Center didn't let the Toolkit schedule people on this service." })
     return res.status(500).json({ error: "Couldn't reach Planning Center. Pull down to see what's there now." })
+  }
+}
+
+// Open spots on the Team tab: the teams and positions to pick from (GET
+// positions), open more (POST), change how many (PATCH) or remove them (DELETE).
+async function listPositions(req, res, user) {
+  res.setHeader('Cache-Control', 'private, no-store')
+  if (!(await canScheduleServices(user, isAdmin(user)))) {
+    return res.status(403).json({ error: 'Only Services schedulers in Planning Center can add open spots.' })
+  }
+  try {
+    return res.json({ teams: await teamPositions(!!req.query.fresh) })
+  } catch (err) {
+    console.error('meta.js positions error:', err)
+    return res.status(500).json({ error: "Couldn't load the teams from Planning Center." })
+  }
+}
+
+async function neededSpot(req, res, user, plan, needed) {
+  res.setHeader('Cache-Control', 'private, no-store')
+  if (!(await canScheduleServices(user, isAdmin(user)))) {
+    return res.status(403).json({ error: 'Only Services schedulers in Planning Center can change open spots.' })
+  }
+  const body = typeof req.body === 'string' ? (() => { try { return JSON.parse(req.body) } catch { return {} } })() : (req.body || {})
+  try {
+    const out = req.method === 'POST'
+      ? await openSpots(plan, { teamId: body.teamId, positionId: body.positionId, position: body.position, quantity: body.quantity })
+      : await setSpotCount(plan, needed, req.method === 'DELETE' ? 0 : body.quantity, body.before ?? null)
+    for (const key of _services.keys()) if (key.startsWith(`plan:${plan}:`) || key.startsWith('list:')) _services.delete(key)
+    return res.json({ ok: true, ...out })
+  } catch (err) {
+    console.error(`meta.js ${req.method} needed error:`, err)
+    if (err.message === 'changed') return res.status(409).json({ error: 'Someone changed these open spots in Planning Center since you opened them. Here is what is there now.' })
+    if (err.message === 'past') return res.status(400).json({ error: 'This service has already happened.' })
+    if (err.message === 'split') return res.status(400).json({ error: 'This team is scheduled by service time, so add its open spots in Planning Center.' })
+    if (err.message === 'bad count') return res.status(400).json({ error: `Pick between 1 and 20 open spots.` })
+    if (err.message === 'bad spot' || err.message === 'bad plan') return res.status(400).json({ error: "That position can't be opened here." })
+    if (err.message === 'no access' || /^PCO 40[13]/.test(err.message)) return res.status(502).json({ error: "Planning Center didn't let the Toolkit change open spots on this service." })
+    return res.status(500).json({ error: "Couldn't reach Planning Center. Try again in a moment." })
   }
 }
 
