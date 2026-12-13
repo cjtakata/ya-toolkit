@@ -20,6 +20,7 @@ function deps(extra = {}) {
     ] }),
     answerAsk: async (...args) => { answered.push(args); return {} },
     askState: async () => state,
+    planBasics: async () => ({ id: '1', title: 'Christmas Night', startsAt: '2099-12-18T03:00:00Z', endsAt: '2099-12-18T05:00:00Z' }),
     now: () => Date.parse('2099-12-10T18:00:00Z'),
     sign: async (payload, exp) => { const t = `tok${tokens.size}`; tokens.set(t, { ...payload, exp }); return t },
     verify: async t => { if (!tokens.has(t)) throw new Error('bad'); return tokens.get(t) },
@@ -34,6 +35,7 @@ function fakeRes() {
   r.send = b => { r.body = b; return r }
   return r
 }
+const p0 = () => tokens.get('tok0')
 beforeEach(() => { sent = []; answered = []; state = { status: 'U' }; tokens.clear() })
 
 test('the email goes to their primary address, names the spot, day and note, with Accept and Decline links', async () => {
@@ -46,6 +48,14 @@ test('the email goes to their primary address, names the spot, day and note, wit
   assert.match(m.text, /Bring your in-ears/)
   assert.match(m.html, /serve\?t=tok0&amp;a=accept/)
   assert.match(m.html, /serve\?t=tok0&amp;a=decline/)
+  // The details: service name, full date, time range, place, team, position, who asked.
+  assert.match(m.text, /Service: Christmas Night/)
+  assert.match(m.text, /Date: Thursday, December 17/)
+  assert.match(m.text, /Time: 7:00\s?–\s?9:00\sPM/)
+  assert.match(m.text, /Where: Venture Church Mill Creek/)
+  assert.match(m.text, /Asked by: Connor Takata/)
+  assert.match(m.html, /Note from Connor/)
+  assert.equal(p0().title, 'Christmas Night')
   const p = tokens.get('tok0')
   assert.equal(p.typ, 'serve'); assert.equal(p.member, '900'); assert.equal(p.person, '7'); assert.equal(p.by, 'Connor')
   assert.equal(p.exp, Math.floor((Date.parse(ASK.startsAt) + 86_400_000) / 1000))   // a day after the service
@@ -75,7 +85,10 @@ test('opening the link only shows the request; it never answers', async () => {
   const res = fakeRes()
   await answerPage({ method: 'GET', query: { serve: '1', t, a: 'accept' } }, res, d)
   assert.equal(res.code, 200)
-  assert.match(res.body, /Can you serve\?/)
+  assert.match(res.body, /Can you serve, Hannah\?/)
+  assert.match(res.body, /Waiting for your answer/)
+  assert.match(res.body, /Christmas Night/)
+  assert.match(res.body, /Venture Church Mill Creek/)
   assert.match(res.body, /method="post"/)
   assert.equal(answered.length, 0)
   assert.equal(res.headers['Cache-Control'], 'private, no-store')

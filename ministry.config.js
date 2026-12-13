@@ -37,6 +37,7 @@ export const MINISTRY = {
     services: {
       serviceType: '1084704',   // Venture YA Services
       timeZone: 'America/Los_Angeles',   // service times show in this zone
+      location: 'Venture Church Mill Creek',   // shown on emailed requests to serve
     },
   },
 
