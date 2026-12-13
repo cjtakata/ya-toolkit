@@ -1911,3 +1911,17 @@ button.spot-person:active { background: var(--bg); }
   padding: 14px; border: 1px solid var(--border); border-radius: var(--r-lg); background: var(--surface);
   font-family: inherit; font-size: var(--fs-body); font-weight: var(--fw-semibold); color: var(--primary-ink); cursor: pointer;
 }
+.member-remove {
+  width: 100%; padding: 14px; border: none; border-radius: var(--r-lg); background: none;
+  font-family: inherit; font-size: var(--fs-body); font-weight: var(--fw-semibold); color: var(--red-ink); cursor: pointer;
+}
+.member-confirm { display: flex; flex-direction: column; gap: 12px; }
+.member-confirm-text { margin: 0; font-size: 15px; line-height: 1.4; }
+.member-confirm-btns { display: flex; gap: 10px; }
+.member-cancel, .member-remove-go {
+  flex: 1; padding: 14px; border-radius: var(--r-lg); font-family: inherit; font-size: var(--fs-body);
+  font-weight: var(--fw-bold); cursor: pointer;
+}
+.member-cancel { border: 1px solid var(--border); background: var(--surface); color: var(--text); }
+.member-remove-go { border: none; background: var(--red-ink); color: #fff; }
+.member-cancel:disabled, .member-remove-go:disabled { opacity: .6; cursor: default; }

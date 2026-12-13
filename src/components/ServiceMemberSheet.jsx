@@ -15,8 +15,13 @@ import { dateTitle, stampOf } from './servicesFormat.js'
 //   asking them to answer. At most once every 12 hours per request, not in
 //   quiet hours, and only to people with the Toolkit's notifications on.
 //   View profile closes this sheet and opens their person sheet.
-// Data: the plan's team (GET /api/meta?plan=), and
-// GET / POST /api/meta?plan=&member=&bump=1 (api/_lib/serveAsks.js).
+//   Remove (Services schedulers, a service that hasn't happened): takes them
+//   off their spot after a confirm naming who, what and when, and by default
+//   leaves the spot open on the team. There's no Undo: ask them again from the
+//   open spot.
+// Data: the plan's team (GET /api/meta?plan=),
+// GET / POST /api/meta?plan=&member=&bump=1 (api/_lib/serveAsks.js), and
+// DELETE /api/meta?plan=&member=&remove=1 (removeMember in api/_lib/services.js).
 
 const firstName = name => String(name || '').trim().split(/\s+/)[0] || 'them'
 const ANSWER = {
@@ -28,7 +33,7 @@ const ANSWER = {
 const CHIP = { notsent: 'Not sent', waiting: 'Waiting', confirmed: 'Confirmed', declined: 'Declined' }
 const OPEN_AFTER_MS = 320   // let this sheet slide away before the profile opens (never two sheets)
 
-export default function MemberSheet({ member, plan, currentUserId, onClose, onOpenPerson }) {
+export default function MemberSheet({ member, plan, currentUserId, onClose, onOpenPerson, onRemoved }) {
   // Keep the last person while the sheet slides down.
   const [shown, setShown] = useState(member)
   useEffect(() => { if (member) setShown(member) }, [member])
@@ -38,14 +43,20 @@ export default function MemberSheet({ member, plan, currentUserId, onClose, onOp
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [done, setDone] = useState('')
+  const [confirming, setConfirming] = useState(false)
+  const [reopen, setReopen] = useState(true)
+  const [removing, setRemoving] = useState(false)
+  const [removeErr, setRemoveErr] = useState('')
 
   const status = m ? (m.notSent ? 'notsent' : m.status) : ''
   const me = m && String(m.personId) === String(currentUserId)
   const past = plan?.startsAt && new Date(plan.startsAt) < new Date()
   const canBump = !!(member && plan?.canSchedule && status === 'waiting' && m.personId && !me && !past)
+  const canRemove = !!(member && plan?.canSchedule && !past)
 
   useEffect(() => {
     setBump(null); setBusy(false); setError(''); setDone('')
+    setConfirming(false); setReopen(true); setRemoving(false); setRemoveErr('')
     if (!canBump) return
     let gone = false
     fetch(`/api/meta?plan=${plan.id}&member=${member.id}&bump=1`)
@@ -72,6 +83,23 @@ export default function MemberSheet({ member, plan, currentUserId, onClose, onOp
       setError(e.message)
     } finally {
       setBusy(false)
+    }
+  }
+
+  const remove = async () => {
+    if (removing) return
+    setRemoving(true); setRemoveErr('')
+    try {
+      const r = await fetch(`/api/meta?plan=${plan.id}&member=${member.id}&remove=1`, {
+        method: 'DELETE', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ reopen }),
+      })
+      const data = await r.json().catch(() => ({}))
+      if (!r.ok) throw new Error(data.error || "Couldn't take them off in Planning Center.")
+      onClose()
+      await onRemoved?.(data)
+    } catch (e) {
+      setRemoveErr(e.message)
+      setRemoving(false)
     }
   }
 
@@ -158,11 +186,44 @@ export default function MemberSheet({ member, plan, currentUserId, onClose, onOp
           </div>
         )}
 
-        {m.personId && (
+        {m.personId && !confirming && (
           <button className="member-profile" onClick={openProfile}>
             <span>View {first}'s profile</span>
             <ChevronRight size={16} className="service-row-chev" aria-hidden="true" />
           </button>
+        )}
+
+        {canRemove && !confirming && (
+          <button className="member-remove" onClick={() => { setRemoveErr(''); setConfirming(true) }}>
+            Remove from {m.position || 'this service'}
+          </button>
+        )}
+        {canRemove && confirming && (
+          <div className="member-confirm">
+            <p className="member-confirm-text">
+              Take {m.name} off {[m.team, m.position].filter(Boolean).join(' · ') || 'this service'}
+              {plan?.startsAt ? ` on ${dateTitle(plan.startsAt)}` : ''}? Planning Center removes them from this service, and it may not tell them, so let {first} know yourself. There's no Undo.
+            </p>
+            <div className="item-facts">
+              <div className="spot-setting">
+                <span>
+                  <span className="spot-setting-name">Leave the spot open</span>
+                  <span className="spot-setting-why">{reopen
+                    ? `${m.position || 'Their position'} shows as open on the team, so someone else can be asked.`
+                    : 'The team ends up with one fewer spot.'}</span>
+                </span>
+                <button className={`toggle ${reopen ? 'on' : 'off'}`} role="switch" aria-checked={reopen}
+                  aria-label="Leave the spot open" onClick={() => setReopen(v => !v)} disabled={removing} />
+              </div>
+            </div>
+            {removeErr && <div className="home-error item-sheet-error">{removeErr}</div>}
+            <div className="member-confirm-btns">
+              <button className="member-cancel" onClick={() => setConfirming(false)} disabled={removing}>Cancel</button>
+              <button className="member-remove-go" onClick={remove} disabled={removing}>
+                {removing ? 'Removing…' : `Remove ${first}`}
+              </button>
+            </div>
+          </div>
         )}
       </div>
     </Sheet>

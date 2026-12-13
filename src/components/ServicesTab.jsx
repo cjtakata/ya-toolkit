@@ -30,7 +30,7 @@ import { weekdayOf, monthOf, dayOf, dateTitle, timeOf, shortTime, minutes, listO
 //   (onCommentCount) for the count on Comments. Swipe left or right on the page to move between those tabs
 //   (useSwipeBack.js). "< Services" at the top, Back, or a swipe right on Order (or from the left edge) goes back. Tapping someone on Team opens
 //   their request to serve in a sheet (ServiceMemberSheet.jsx): their answer,
-//   when they were asked, Bump for schedulers, and View profile, which opens
+//   when they were asked, Bump and Remove for schedulers, and View profile, which opens
 //   their profile sheet like anywhere else in the app. Open spots show inside
 //   their team; Services schedulers get Add on each one, which opens a sheet
 //   to pick someone and ask them (ServiceSpotSheet.jsx), with Undo.
@@ -361,6 +361,13 @@ function ServicePage({ id, active, summary, view, onView, onBack, onOpenPerson, 
   const onDeleted = it => showToast({ kind: 'delete', title: it.title, text: `Deleted ${it.title}` }, 5000)
   // Someone was just asked (or penciled in) for an open spot: show them on
   // the team, and offer Undo, which takes them back off the plan.
+  // Someone was just taken off their spot from their sheet (no Undo: ask
+  // them again from the open spot).
+  const onRemoved = async r => {
+    await load(true).catch(() => {})
+    onAnswered?.()
+    showToast({ kind: 'note', text: `Removed ${r.name}${r.position ? ` from ${r.position}` : ''}${r.reopened ? '. The spot is open again.' : ''}` }, 6000)
+  }
   const onScheduled = async r => {
     await load(true).catch(() => {})
     showToast({ kind: 'schedule', memberId: r.memberId,
@@ -518,7 +525,7 @@ function ServicePage({ id, active, summary, view, onView, onBack, onOpenPerson, 
       <NeededSheet needed={needed} plan={plan} onClose={() => setNeeded(null)} onSave={saveNeeded}
         onFill={n => { setNeeded(null); setSpot({ teamId: n.teamId, team: n.team, position: n.position, open: n.quantity }) }} />
       <MemberSheet member={member} plan={plan} currentUserId={currentUserId}
-        onClose={() => setMember(null)} onOpenPerson={onOpenPerson} />
+        onClose={() => setMember(null)} onOpenPerson={onOpenPerson} onRemoved={onRemoved} />
       {undo && (
         <div className="service-toast" role="status">
           <span>{undo.error || (undo.busy ? 'Undoing…' : undo.text)}</span>
