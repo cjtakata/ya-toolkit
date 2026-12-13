@@ -446,7 +446,8 @@ function ServicePage({ id, active, summary, view, onView, onBack, onOpenPerson, 
     showToast({ kind: 'answer', text: response === 'accept' ? `You're on for ${what}` : `Declined ${what}` }, 5000)
   }
 
-  // The top of the page (Services link, date, requests to serve) heads each tab.
+  // The top of the page (Services link, date, requests to serve) stays still
+  // above the tabs; only the tabs' content slides between Order, Team and Comments.
   const head = (
     <>
       <div className="page-topbar">
@@ -476,7 +477,6 @@ function ServicePage({ id, active, summary, view, onView, onBack, onOpenPerson, 
         <div className="home-scroll" ref={ptr.ref}>
           {ptr.indicator}
           <div className="home-inner service-page">
-            {head}
             <div className="service-content">{body}</div>
           </div>
         </div>
@@ -485,10 +485,12 @@ function ServicePage({ id, active, summary, view, onView, onBack, onOpenPerson, 
   }
 
   return (
-    <div className="svc-pager">
+    <div className="svc-page">
+      <div className="svc-head">{head}</div>
       {/* Order, Team and Comments sit side by side, all drawn and loaded, like
           the app's main tabs; the track slides between them and follows a
           swipe (useSwipeBack.js). */}
+      <div className="svc-pager">
       <div className="svc-track" data-view-track style={trackStyle(Math.max(0, VIEW_KEYS.indexOf(view)))}>
         {pane('order', ptrOrder, planState || (
           <OrderView plan={plan} onOpenItem={setItemId} onReorder={reorder}
@@ -505,6 +507,7 @@ function ServicePage({ id, active, summary, view, onView, onBack, onOpenPerson, 
             onPost={postComment} onEdit={editComment} onDelete={deleteComment} onLike={likeComment}
             onOpenItem={itemId => { if (items.some(it => it.id === itemId)) setItemId(itemId) }} />
         ))}
+      </div>
       </div>
       <ItemSheet item={openItem} plan={plan} canEdit={!!plan?.canEdit}
         onClose={closeSheet} onSave={saveItem} onSaved={onSaved}

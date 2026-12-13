@@ -1547,7 +1547,17 @@ a.notif-go { text-decoration: none; }
 /* A service's Order, Team and Comments sit side by side in a track, like the
    app's main tabs, each its own scrolling page. A swipe moves the track with the
    finger (useSwipeBack.js); a tap or a released swipe eases it the rest of the way. */
+.svc-page { flex: 1; min-height: 0; display: flex; flex-direction: column; position: relative; }
+/* The page's top (Services link, date, requests to serve) stays still above the
+   tabs; only their content slides and scrolls. */
+.svc-head {
+  flex-shrink: 0; width: 100%; max-width: 640px; margin: 0 auto;
+  padding: calc(20px - var(--status-strip)) 16px 14px;
+  max-height: 50%; overflow-y: auto;   /* a tall request to serve can't crowd out the tabs */
+}
 .svc-pager { flex: 1; min-height: 0; display: flex; position: relative; overflow: hidden; overflow: clip; }
+.tab-track .svc-view .home-inner { padding-top: 0; }
+.svc-view .service-content { margin-top: 8px; }
 .svc-track {
   flex: 1; min-width: 0; display: flex;
   transition: transform .32s cubic-bezier(.22,.8,.24,1);
