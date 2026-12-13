@@ -1689,6 +1689,28 @@ textarea.item-field { resize: vertical; min-height: 96px; }
   -webkit-tap-highlight-color: transparent;
 }
 .team-add:active { background: var(--primary-soft); }
+/* Opening needed positions, and changing an open spot (ServiceNeededSheet.jsx) */
+.team-open-main {
+  flex: 1; min-width: 0; display: flex; align-items: center; gap: 12px;
+  margin: -6px 0 -6px -10px; padding: 6px 0 6px 10px; border: none; border-radius: var(--r-md); background: none;
+  font-family: inherit; color: inherit; text-align: left; cursor: pointer; -webkit-tap-highlight-color: transparent;
+}
+.team-open-main:active { background: var(--bg); }
+.team-add-needed { margin-top: 14px; }
+.needed-teams { margin-bottom: 2px; }
+.needed-pos { align-items: flex-start; }
+.needed-pos .team-main { gap: 1px; }
+.needed-pos.picked { background: var(--primary-light); }
+.needed-pos:first-child { border-top-left-radius: var(--r-lg); border-top-right-radius: var(--r-lg); }
+.needed-pos:last-child { border-bottom-left-radius: var(--r-lg); border-bottom-right-radius: var(--r-lg); }
+.needed-radio {
+  flex-shrink: 0; display: flex; align-items: center; justify-content: center;
+  width: 20px; height: 20px; margin-top: 1px; border-radius: 50%;
+  border: 1.5px solid #c5cad3; color: #fff;
+}
+.needed-radio.on { border-color: var(--primary); background: var(--primary); }
+.needed-open { color: var(--amber-deep); font-weight: var(--fw-semibold); }
+.needed-note { margin: -8px 0 0; text-align: center; }
 .spot-sub { margin: -6px 0 0; text-align: center; font-size: var(--fs-subhead); color: var(--muted); }
 .spot-note { margin: -8px 0 0; }
 .spot-person {

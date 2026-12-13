@@ -15,10 +15,15 @@
 //   answerAsk(planId, memberId, userId, 'accept' | 'decline', reason) → the
 //     signed-in leader answers their own request to serve
 //   bumpTarget(planId, memberId) → one waiting request, checked, for a nudge push
+//   teamPositions() → the service type's teams and their positions
+//   openSpots(planId, spot) → opens more spots for one position on a team
+//   setSpotCount(planId, neededId, quantity, before) → changes how many are
+//     open for one position, or removes them (quantity 0)
 //
 // The writes are these: one service order item at a time (its title, length,
 // notes (its description) and "Person" note), the order of the items, and one person at a time onto
-// an open spot on a team. Plans come from the one service type
+// an open spot on a team, and the open spots themselves (how many are needed
+// for a position). Plans come from the one service type
 // in ministry.config.js (MINISTRY.pco.services.serviceType).
 import { pcoFetch, pcoFetchAll, authHeader } from './pco.js'
 import { peopleById, realAvatar } from './person.js'
@@ -603,6 +608,119 @@ export async function unschedulePerson(planId, memberId) {
   if (a.status !== 'U' || !a.created_at || Date.now() - new Date(a.created_at).getTime() > UNDO_MS) throw new Error('changed')
   await pcoDelete(path)
   return { removed: true }
+}
+
+// ── Opening, changing and removing open spots ──────────────────────
+// A needed position is Planning Center's "we still need N for this position
+// on this team" on one plan. Schedulers can open more (a position the plan
+// doesn't have yet, or more of one it has), change how many are open, or
+// remove them. Planning Center keeps one needed position per team position,
+// so opening more of a position that's already open raises its count.
+const MAX_OPEN = 20
+let _teams = null   // { at, data }
+export async function teamPositions(fresh = false) {
+  if (!fresh && _teams && Date.now() - _teams.at < 10 * 60_000) return _teams.data
+  const { data, included } = await pcoFetchAll(`${base()}/teams?include=team_positions&per_page=100`)
+  const positions = Object.fromEntries(included.filter(i => i.type === 'TeamPosition').map(p => [p.id, p.attributes]))
+  const bySeq = (a, b) => (a.sequence ?? 9999) - (b.sequence ?? 9999) || a.name.localeCompare(b.name)
+  const teams = data
+    .filter(t => !t.attributes.archived_at && !t.attributes.deleted_at)
+    .map(t => ({
+      id: String(t.id),
+      name: String(t.attributes.name || 'Team').trim(),
+      // A split team schedules each service time on its own; the Toolkit
+      // doesn't pick times, so those are left to Planning Center.
+      split: t.attributes.schedule_to === 'time',
+      positions: (t.relationships?.team_positions?.data || [])
+        .map(r => positions[r.id] && { id: String(r.id), name: String(positions[r.id].name || '').trim(), sequence: positions[r.id].sequence })
+        .filter(p => p && p.name)
+        .sort(bySeq)
+        .map(({ id, name }) => ({ id, name })),
+    }))
+    .filter(t => t.positions.length)
+  _teams = { at: Date.now(), data: teams }
+  return teams
+}
+
+const count = (v, min) => {
+  const n = Number(v)
+  if (!Number.isInteger(n) || n < min || n > MAX_OPEN) throw new Error('bad count')
+  return n
+}
+
+async function stillAhead(planId) {
+  const when = await planWindow(planId)
+  if (new Date(when.startsAt) < new Date()) throw new Error('past')
+}
+
+async function neededNow(planId) {
+  const needed = await neededPositions(planId)
+  if (!needed) throw new Error('no access')
+  return needed
+}
+
+const neededPath = (planId, id = '') => `${base()}/plans/${planId}/needed_positions${id ? `/${id}` : ''}`
+
+async function setQuantity(planId, id, quantity) {
+  await pcoFetch(neededPath(planId, id), {
+    method: 'PATCH', body: JSON.stringify({ data: { type: 'NeededPosition', id: String(id), attributes: { quantity } } }),
+  })
+}
+
+// spot: { teamId, positionId or position (its name), quantity }
+export async function openSpots(planId, spot = {}) {
+  const { teamId, positionId, position } = spot
+  if (!/^\d+$/.test(String(planId)) || !/^\d+$/.test(String(teamId || ''))) throw new Error('bad spot')
+  const quantity = count(spot.quantity ?? 1, 1)
+  let team = (await teamPositions()).find(t => t.id === String(teamId))
+  if (!team) team = (await teamPositions(true)).find(t => t.id === String(teamId))
+  if (!team) throw new Error('bad spot')
+  if (team.split) throw new Error('split')
+  const pos = positionId
+    ? team.positions.find(p => p.id === String(positionId))
+    : team.positions.find(p => sameName(p.name, position))
+  if (!pos) throw new Error('bad spot')
+  const [, needed] = await Promise.all([stillAhead(planId), neededNow(planId)])
+  const base_ = { teamId: team.id, team: team.name, position: pos.name }
+
+  const existing = needed.find(n => String(n.teamId) === team.id && sameName(n.position, pos.name))
+  if (existing) {
+    const total = Math.min(existing.quantity + quantity, MAX_OPEN)
+    await setQuantity(planId, existing.id, total)
+    return { ...base_, neededId: String(existing.id), quantity: total, before: existing.quantity, added: total - existing.quantity }
+  }
+
+  const rel = { team: { data: { type: 'Team', id: team.id } }, team_position: { data: { type: 'TeamPosition', id: pos.id } } }
+  let created
+  try {
+    created = await pcoFetch(neededPath(planId), {
+      method: 'POST', body: JSON.stringify({ data: { type: 'NeededPosition', attributes: { quantity }, relationships: rel } }),
+    })
+  } catch (e) {
+    if (!/^PCO 422/.test(e.message)) throw e
+    // Some Planning Center endpoints take the ids as attributes instead.
+    created = await pcoFetch(neededPath(planId), {
+      method: 'POST', body: JSON.stringify({ data: { type: 'NeededPosition', attributes: { quantity, team_id: Number(team.id), team_position_id: Number(pos.id) } } }),
+    })
+  }
+  return { ...base_, neededId: String(created?.data?.id || ''), quantity: created?.data?.attributes?.quantity || quantity, before: 0, added: quantity }
+}
+
+// quantity 0 removes the open spots. before: the count the app showed; if
+// Planning Center has a different count now (someone filled a spot, or changed
+// it there), nothing is saved.
+export async function setSpotCount(planId, neededId, quantity, before = null) {
+  if (!/^\d+$/.test(String(planId)) || !/^\d+$/.test(String(neededId || ''))) throw new Error('bad spot')
+  const want = count(quantity, 0)
+  const [, needed] = await Promise.all([stillAhead(planId), neededNow(planId)])
+  const spot = needed.find(n => String(n.id) === String(neededId))
+  if (!spot) throw new Error('changed')
+  if (before != null && Number(before) !== spot.quantity) throw new Error('changed')
+  const out = { teamId: String(spot.teamId || ''), team: spot.team, position: spot.position, neededId: String(spot.id), before: spot.quantity, quantity: want }
+  if (want === spot.quantity) return out
+  if (want === 0) await pcoDelete(neededPath(planId, spot.id))
+  else await setQuantity(planId, spot.id, want)
+  return out
 }
 
 // ── Answering a request to serve ───────────────────────────────────
