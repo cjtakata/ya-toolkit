@@ -15,6 +15,8 @@
 //   answerAsk(planId, memberId, userId, 'accept' | 'decline', reason) → the
 //     signed-in leader answers their own request to serve
 //   bumpTarget(planId, memberId) → one waiting request, checked, for a nudge push
+//   removeMember(planId, memberId, { reopen }) → takes someone off their spot
+//     (a scheduler), and by default leaves that spot open
 //   teamPositions() → the service type's teams and their positions
 //   openSpots(planId, spot) → opens more spots for one position on a team
 //   setSpotCount(planId, neededId, quantity, before) → changes how many are
@@ -796,5 +798,41 @@ export async function bumpTarget(planId, memberId) {
   return {
     memberId: String(memberId), personId: String(personId), name: a.name || 'Someone',
     team, position: a.team_position_name || '', planId: String(planId), startsAt: when?.startsAt || null,
+  }
+}
+
+// ── Removing someone from their spot ───────────────────────────────
+// A scheduler takes someone off a service (any answer: waiting, confirmed or
+// declined), like deleting them from the plan in Planning Center. reopen
+// (the default) leaves their position open on the team afterward, unless
+// Planning Center already reopened it by itself.
+const openCount = (needed, teamId, position) =>
+  (needed || []).filter(n => String(n.teamId) === String(teamId) && sameName(n.position, position))
+    .reduce((t, n) => t + (n.quantity || 0), 0)
+
+export async function removeMember(planId, memberId, { reopen = true } = {}) {
+  if (!/^\d+$/.test(String(planId)) || !/^\d+$/.test(String(memberId))) throw new Error('bad member')
+  await stillAhead(planId)
+  const path = `${base()}/plans/${planId}/team_members/${memberId}`
+  let m
+  try { ({ data: m } = await pcoFetch(`${path}?include=team`)) } catch (e) {
+    if (/^PCO 404/.test(e.message)) throw new Error('changed')
+    throw e
+  }
+  const a = m?.attributes || {}
+  const teamId = m?.relationships?.team?.data?.id || null
+  const position = a.team_position_name || ''
+  const out = { memberId: String(memberId), name: a.name || 'Someone', position, teamId: teamId ? String(teamId) : null, reopened: false }
+  const before = reopen && teamId && position ? await neededPositions(planId) : null
+  await pcoDelete(path)
+  if (!before) return out
+  try {
+    const after = await neededPositions(planId)
+    if (after && openCount(after, teamId, position) > openCount(before, teamId, position)) return { ...out, reopened: true }
+    const spot = await openSpots(planId, { teamId, position, quantity: 1 })
+    return { ...out, reopened: true, neededId: spot.neededId }
+  } catch (e) {
+    console.error('services: removed, but could not reopen the spot:', e.message)
+    return out
   }
 }

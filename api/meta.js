@@ -1,7 +1,7 @@
 import { requireAuth, isAdmin } from './_lib/auth.js'
 import { askedNow, bumpStatus, bumpNow } from './_lib/serveAsks.js'
 import { getFieldOptions, FIELD } from './_lib/pco.js'
-import { upcomingServices, serviceDetail, canEditServices, canScheduleServices, updateItem, addItem, deleteItem, reorderItems, spotCandidates, schedulePerson, unschedulePerson, answerAsk, bumpTarget, teamPositions, openSpots, setSpotCount } from './_lib/services.js'
+import { upcomingServices, serviceDetail, canEditServices, canScheduleServices, updateItem, addItem, deleteItem, reorderItems, spotCandidates, schedulePerson, unschedulePerson, answerAsk, bumpTarget, removeMember, teamPositions, openSpots, setSpotCount } from './_lib/services.js'
 
 // GET /api/meta → the Crew and YA Status options, straight from PCO, so the
 // pickers always match what /api/person will accept.
@@ -28,6 +28,8 @@ import { upcomingServices, serviceDetail, canEditServices, canScheduleServices, 
 // POST   /api/meta?plan=<id>&needed=new  { teamId, positionId | position, quantity } → open more spots
 // PATCH  /api/meta?plan=<id>&needed=<id>  { quantity, before } → change how many are open
 // DELETE /api/meta?plan=<id>&needed=<id>  { before } → remove those open spots
+// DELETE /api/meta?plan=<id>&member=<id>&remove=1  { reopen } → take someone off
+//   their spot, and leave it open unless reopen is false (schedulers and up)
 // GET    /api/meta?plan=<id>&member=<id>&bump=1 → can this waiting request be bumped now
 // POST   /api/meta?plan=<id>&member=<id>&bump=1 → bump it: one more push to them
 //   (both for Services schedulers and up; at most once every 12 hours per request)
@@ -46,7 +48,8 @@ export default async function handler(req, res) {
   const user = await requireAuth(req, res)
   if (!user) return
 
-  const { services, plan, item, fresh, team, position, schedule, member, answer, bump, needed, positions } = req.query || {}
+  const { services, plan, item, fresh, team, position, schedule, member, answer, bump, needed, positions, remove } = req.query || {}
+  if (plan && member && remove && req.method === 'DELETE') return removeRequest(req, res, user, String(plan), String(member))
   if (positions && req.method === 'GET') return listPositions(req, res, user)
   if (plan && needed && ['POST', 'PATCH', 'DELETE'].includes(req.method)) return neededSpot(req, res, user, String(plan), String(needed))
   if (plan && member && bump && (req.method === 'GET' || req.method === 'POST')) return bumpRequest(req, res, user, String(plan), String(member))
@@ -237,5 +240,26 @@ async function bumpRequest(req, res, user, plan, member) {
     if (err.message === 'bad member' || err.message === 'bad plan') return res.status(400).json({ error: "That request can't be bumped here." })
     if (/^PCO 40[13]/.test(err.message)) return res.status(502).json({ error: "Planning Center didn't let the Toolkit read this request." })
     return res.status(500).json({ error: "Couldn't send the bump. Try again in a minute." })
+  }
+}
+
+// Take someone off their spot on a service (the person sheet on the Team tab).
+async function removeRequest(req, res, user, plan, member) {
+  res.setHeader('Cache-Control', 'private, no-store')
+  if (!(await canScheduleServices(user, isAdmin(user)))) {
+    return res.status(403).json({ error: 'Only Services schedulers in Planning Center can take someone off a service.' })
+  }
+  const body = typeof req.body === 'string' ? (() => { try { return JSON.parse(req.body) } catch { return {} } })() : (req.body || {})
+  try {
+    const out = await removeMember(plan, member, { reopen: body.reopen !== false })
+    for (const key of _services.keys()) if (key.startsWith(`plan:${plan}:`) || key.startsWith('list:')) _services.delete(key)
+    return res.json({ ok: true, ...out })
+  } catch (err) {
+    console.error('meta.js remove error:', err)
+    if (err.message === 'changed') return res.status(409).json({ error: "They're already off this service in Planning Center." })
+    if (err.message === 'past') return res.status(400).json({ error: 'This service has already happened.' })
+    if (err.message === 'bad member' || err.message === 'bad plan') return res.status(400).json({ error: "That person can't be removed here." })
+    if (/^PCO 40[13]/.test(err.message)) return res.status(502).json({ error: "Planning Center didn't let the Toolkit take them off this service." })
+    return res.status(500).json({ error: "Couldn't reach Planning Center. Pull down to see what's there now." })
   }
 }
