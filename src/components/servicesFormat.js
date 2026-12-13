@@ -32,3 +32,7 @@ export function listOf(words = []) {
   const w = words.filter(Boolean)
   return w.length <= 1 ? (w[0] || '') : `${w.slice(0, -1).join(', ')} and ${w[w.length - 1]}`
 }
+
+// "Dec 10 at 3:12 PM", for when a request was made, sent or answered
+const shortDate = fmt({ month: 'short', day: 'numeric' })
+export const stampOf = iso => (iso ? `${shortDate.format(d(iso))} at ${clock.format(d(iso))}` : '')

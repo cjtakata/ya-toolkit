@@ -9,6 +9,7 @@ import Avatar from './Avatar.jsx'
 import ItemSheet from './ServiceItemSheet.jsx'
 import useDragOrder from './useDragOrder.js'
 import SpotSheet from './ServiceSpotSheet.jsx'
+import MemberSheet from './ServiceMemberSheet.jsx'
 import CommentsView from './ServiceComments.jsx'
 import { commentTargets } from './serviceComments.js'
 import { weekdayOf, monthOf, dayOf, dateTitle, timeOf, shortTime, minutes, listOf } from './servicesFormat.js'
@@ -21,6 +22,8 @@ import { weekdayOf, monthOf, dayOf, dateTitle, timeOf, shortTime, minutes, listO
 //   confirm, since Planning Center can't bring it back), and move one by
 //   pressing and holding it, then dragging it (useDragOrder.js), with Undo. The page replaces the list inside this tab, so the
 //   tab bar stays, and "< Services" goes back. Tapping someone on Team opens
+//   their request to serve in a sheet (ServiceMemberSheet.jsx): their answer,
+//   when they were asked, Bump for schedulers, and View profile, which opens
 //   their profile sheet like anywhere else in the app. Open spots show inside
 //   their team; Services schedulers get Add on each one, which opens a sheet
 //   to pick someone and ask them (ServiceSpotSheet.jsx), with Undo.
@@ -274,13 +277,14 @@ function ServicePage({ id, active, summary, view, onView, onBack, onOpenPerson, 
   const [adding, setAdding] = useState(null)   // { afterId, afterTitle } while adding
   const [undo, setUndo] = useState(null)       // { kind, itemId, memberId, title, back, current, busy, error }
   const [spot, setSpot] = useState(null)       // the open spot being filled: { teamId, team, position, open }
+  const [member, setMember] = useState(null)   // the person on the team whose request is open in a sheet
   const undoTimer = useRef(null)
   useEffect(() => () => clearTimeout(undoTimer.current), [])
   // Keep the page up to date while it's on screen, but not while an item or
   // open spot sheet is up, or Undo is still on offer.
   useAutoRefresh({
     refresh: () => Promise.all([load(false, true), loadComments(true).catch(() => {})]), updatedAt: planAt,
-    paused: !active || !!itemId || !!adding || !!spot || !!undo, kick: view,
+    paused: !active || !!itemId || !!adding || !!spot || !!member || !!undo, kick: view,
   })
   const items = plan ? plan.sections.flatMap(sec => sec.items) : []
   const openItem = adding
@@ -429,7 +433,7 @@ function ServicePage({ id, active, summary, view, onView, onBack, onOpenPerson, 
           ) : !plan ? (
             <div className="home-empty home-empty-quiet"><div><span>Loading the service…</span></div></div>
           ) : view === 'team' ? (
-            <TeamView plan={plan} onOpenPerson={onOpenPerson} currentUserId={currentUserId} onAddToSpot={setSpot} />
+            <TeamView plan={plan} onOpenMember={setMember} currentUserId={currentUserId} onAddToSpot={setSpot} />
           ) : (
             <OrderView plan={plan} onOpenItem={setItemId} onReorder={reorder}
               onAdd={() => { const last = items[items.length - 1]; setAdding({ afterId: last?.id || null, afterTitle: last?.title || '' }) }} />
@@ -442,6 +446,8 @@ function ServicePage({ id, active, summary, view, onView, onBack, onOpenPerson, 
         onAddBelow={it => { setItemId(null); setAdding({ afterId: it.id, afterTitle: it.title }) }}
  />
       <SpotSheet spot={spot} plan={plan} onClose={() => setSpot(null)} onScheduled={onScheduled} />
+      <MemberSheet member={member} plan={plan} currentUserId={currentUserId}
+        onClose={() => setMember(null)} onOpenPerson={onOpenPerson} />
       {undo && (
         <div className="service-toast" role="status">
           <span>{undo.error || (undo.busy ? 'Undoing…' : undo.text)}</span>
@@ -550,8 +556,8 @@ function OrderItem({ it, timed, movable, onOpen }) {
 const STATUS_LABEL = { confirmed: 'Confirmed', waiting: 'Waiting', declined: 'Declined' }
 
 // Everyone scheduled, by team, with each team's open spots at the end of it.
-// Schedulers get Add on an open spot.
-function TeamView({ plan, onOpenPerson, currentUserId, onAddToSpot }) {
+// Tapping someone opens their request to serve. Schedulers get Add on an open spot.
+function TeamView({ plan, onOpenMember, currentUserId, onAddToSpot }) {
   const going = plan.team.filter(m => m.status !== 'declined')
   const confirmed = going.filter(m => m.status === 'confirmed').length
   const waiting = going.length - confirmed
@@ -598,9 +604,7 @@ function TeamView({ plan, onOpenPerson, currentUserId, onAddToSpot }) {
                 </>
               )
               const cls = `team-row${m.status === 'declined' ? ' team-declined' : ''}`
-              return m.personId
-                ? <button key={m.id} className={cls} onClick={() => onOpenPerson(m.personId, person)}>{body}</button>
-                : <div key={m.id} className={cls}>{body}</div>
+              return <button key={m.id} className={cls} onClick={() => onOpenMember(m)}>{body}</button>
             })}
             {t.spots.map(n => (
               <div key={n.id || `${t.name}-${n.position}`} className="team-row team-open">
