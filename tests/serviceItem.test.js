@@ -160,9 +160,22 @@ test('move: sends every item id, headers included, in the new order', async () =
   on('GET', ITEMS, planItems(['10', '11', '12', '13']))
   on('POST', /\/plans\/1\/item_reorder$/, { data: [] })
   const out = await reorderItems('1', ['10', '12', '11', '13'], ['10', '11', '12', '13'])
-  assert.deepEqual(out, { moved: true })
+  assert.deepEqual(out, { moved: true, positions: [] })
   assert.equal(writes().length, 1)
   assert.deepEqual(writes()[0].body.data.attributes.sequence, ['10', '12', '11', '13'])
+})
+
+test('move: an item dragged up into the service is marked during, so its time shows', async () => {
+  const pos = { 10: 'during', 11: 'during', 12: 'post', 13: 'post' }
+  on('GET', ITEMS, { data: ['10', '11', '12', '13'].map((id, n) => ({ id, type: 'Item',
+    attributes: { sequence: n + 1, item_type: 'item', service_position: pos[id] } })), links: {} })
+  on('POST', /\/plans\/1\/item_reorder$/, { data: [] })
+  on('PATCH', /\/plans\/1\/items\/13$/, { data: {} })
+  const out = await reorderItems('1', ['10', '13', '11', '12'], ['10', '11', '12', '13'])
+  assert.deepEqual(out, { moved: true, positions: [{ id: '13', position: 'during' }] })
+  assert.deepEqual(writes().map(c => [c.method, c.url.replace(/^.*\/plans\/1\//, '')]),
+    [['POST', 'item_reorder'], ['PATCH', 'items/13']])
+  assert.deepEqual(writes()[1].body.data.attributes, { service_position: 'during' })
 })
 
 test('move: refuses when the order changed since the app loaded it, or the list is off', async () => {
