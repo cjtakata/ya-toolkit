@@ -7,6 +7,7 @@
 //   addItem(planId, fields, afterId) → adds an item (below afterId, or at the end)
 //   deleteItem(planId, itemId, before) → removes one item
 //   reorderItems(planId, ids, before) → puts the plan's items in a new order
+//     (and a moved item takes the before / during / after marking of where it lands)
 //   canScheduleServices(user) → may this person put people on a team from the Toolkit
 //   spotCandidates(planId, teamId, position, userId) → who could fill one open spot
 //   schedulePerson(planId, spot, userId) → asks one person to fill an open spot
@@ -23,13 +24,15 @@
 //     open for one position, or removes them (quantity 0)
 //
 // The writes are these: one service order item at a time (its title, length,
-// notes (its description) and "Person" note), the order of the items, and one person at a time onto
+// notes (its description) and "Person" note), the order of the items (and a
+// moved item's before / during / after marking), and one person at a time onto
 // an open spot on a team, and the open spots themselves (how many are needed
 // for a position). Plans come from the one service type
 // in ministry.config.js (MINISTRY.pco.services.serviceType).
 import { pcoFetch, pcoFetchAll, authHeader } from './pco.js'
 import { peopleById, realAvatar } from './person.js'
 import { MINISTRY } from '../../ministry.config.js'
+import { positionChanges } from './servicePosition.js'
 
 const TYPE = () => MINISTRY.pco.services.serviceType
 const base = () => `/services/v2/service_types/${TYPE()}`
@@ -448,7 +451,19 @@ export async function reorderItems(planId, ids = [], before = null) {
     body: JSON.stringify({ data: { type: 'PlanItemReorder', attributes: { sequence: wanted } } }),
   })
   if (!r.ok) throw new Error(`PCO ${r.status} ${url}: ${(await r.text()).slice(0, 300)}`)
-  return { moved: true }
+  // item_reorder changes only the order. An item moved into another part of
+  // the service (say from after it up into it) also takes that part's
+  // before / during / after marking, so its time shows (servicePosition.js).
+  const changes = positionChanges(
+    data.map(i => ({ id: String(i.id), type: i.attributes.item_type, position: i.attributes.service_position })),
+    wanted,
+  )
+  for (const c of changes) {
+    await pcoFetch(`${base()}/plans/${planId}/items/${c.id}`, {
+      method: 'PATCH', body: JSON.stringify({ data: { type: 'Item', id: c.id, attributes: { service_position: c.position } } }),
+    })
+  }
+  return { moved: true, positions: changes }
 }
 
 // ── Putting someone on an open spot ────────────────────────────────
