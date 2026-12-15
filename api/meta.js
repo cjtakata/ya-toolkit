@@ -3,6 +3,7 @@ import { askedNow, bumpStatus, bumpNow } from './_lib/serveAsks.js'
 import { emailAsk, answerPage } from './_lib/serveEmail.js'
 import { getFieldOptions, FIELD } from './_lib/pco.js'
 import { commentCounts } from './_lib/serviceComments.js'
+import { songLibrary, recentSongs, songChoices, addSong } from './_lib/songs.js'
 import { upcomingServices, serviceDetail, canEditServices, canScheduleServices, updateItem, addItem, deleteItem, reorderItems, spotCandidates, schedulePerson, unschedulePerson, answerAsk, bumpTarget, removeMember, teamPositions, openSpots, setSpotCount } from './_lib/services.js'
 
 // GET /api/meta → the Crew and YA Status options, straight from PCO, so the
@@ -16,9 +17,15 @@ import { upcomingServices, serviceDetail, canEditServices, canScheduleServices, 
 // PATCH  /api/meta?plan=<id>&item=<id>  { changes, before } → save one order item's
 //   title, length, notes and Person note
 // POST   /api/meta?plan=<id>  { fields, afterId } → add an item below afterId (or at the end)
+// POST   /api/meta?plan=<id>  { song: { songId, arrangementId, keyId }, afterId } → add a song
+//   from the Planning Center library the same way (_lib/songs.js)
 // DELETE /api/meta?plan=<id>&item=<id>  { before } → remove one item
 // PUT    /api/meta?plan=<id>  { ids, before } → put the items in a new order
 //   (all four for Services editors only; see canEditServices)
+// GET    /api/meta?songs=1[&fresh=1] → { recent, library }: songs sung at YA lately
+//   (with the key and arrangement used last) and the whole song library
+// GET    /api/meta?song=<id> → one song's arrangements and keys, and YA's last use
+//   (both for Services editors only, for the Add song sheet)
 // GET    /api/meta?plan=<id>&team=<id>&position=<name> → who could fill that open spot
 // POST   /api/meta?plan=<id>&schedule=1  { teamId, position, personId, sendNow, note } → ask them
 //   (with sendNow, the Toolkit emails them the request with Accept / Decline, and
@@ -60,7 +67,8 @@ export default async function handler(req, res) {
   const user = await requireAuth(req, res)
   if (!user) return
 
-  const { services, plan, item, fresh, team, position, schedule, member, answer, bump, needed, positions, remove } = req.query || {}
+  const { services, plan, item, fresh, team, position, schedule, member, answer, bump, needed, positions, remove, songs, song } = req.query || {}
+  if ((songs || song) && !plan && req.method === 'GET') return listSongs(req, res, user, song ? String(song) : null)
   if (plan && member && remove && req.method === 'DELETE') return removeRequest(req, res, user, String(plan), String(member))
   if (positions && req.method === 'GET') return listPositions(req, res, user)
   if (plan && needed && ['POST', 'PATCH', 'DELETE'].includes(req.method)) return neededSpot(req, res, user, String(plan), String(needed))
@@ -117,7 +125,9 @@ async function changeOrder(req, res, user, plan, item) {
     const out = req.method === 'PUT'
       ? await reorderItems(plan, body.ids, body.before || null)
       : req.method === 'POST'
-      ? await addItem(plan, body.fields || {}, body.afterId ?? null)
+      ? (body.song
+        ? await addSong(plan, body.song, body.afterId ?? null)
+        : await addItem(plan, body.fields || {}, body.afterId ?? null))
       : req.method === 'DELETE'
         ? await deleteItem(plan, item, body.before || null)
         : await updateItem(plan, item, body.changes || {}, body.before || null)
@@ -129,9 +139,31 @@ async function changeOrder(req, res, user, plan, item) {
       ? 'Someone changed this order in Planning Center since you opened it. Here is the newer version.'
       : 'Someone changed this item in Planning Center since you opened it. Here is the newer version.' })
     if (err.message === 'needs title') return res.status(400).json({ error: 'Give the item a title.' })
+    if (err.message === 'bad song') return res.status(400).json({ error: "That song, arrangement or key isn't in Planning Center anymore. Pick it again." })
     if (err.message === 'bad item' || err.message === 'bad length' || err.message === 'bad order') return res.status(400).json({ error: "That item can't be changed here." })
     if (/^PCO 40[13]/.test(err.message)) return res.status(502).json({ error: "Planning Center didn't let the Toolkit change this service." })
     return res.status(500).json({ error: "Couldn't save to Planning Center. Pull down to see what's there now." })
+  }
+}
+
+// The Add song sheet: the song library and what YA sang lately (songs=1), or
+// one song's arrangements and keys (song=<id>). Services editors only.
+async function listSongs(req, res, user, songId) {
+  res.setHeader('Cache-Control', 'private, no-store')
+  if (!(await canEditServices(user, isAdmin(user)))) {
+    return res.status(403).json({ error: 'Only Services editors in Planning Center can add songs.' })
+  }
+  try {
+    if (songId) return res.json(await songChoices(songId))
+    const fresh = !!req.query.fresh
+    const [recent, library] = await Promise.all([recentSongs(fresh), songLibrary(fresh)])
+    return res.json({ recent, library })
+  } catch (err) {
+    console.error('meta.js songs error:', err)
+    if (err.message === 'bad song') return res.status(404).json({ error: "That song isn't in Planning Center anymore." })
+    if (/^PCO 40[13]/.test(err.message)) return res.status(502).json({ error: "Planning Center didn't let the Toolkit read the song library." })
+    if (/^PCO 404/.test(err.message)) return res.status(404).json({ error: "That song isn't in Planning Center anymore." })
+    return res.status(500).json({ error: "Couldn't load songs from Planning Center." })
   }
 }
 

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Minus, Plus, Eye, Trash2 } from 'lucide-react'
+import { Minus, Plus, Eye, Trash2, Music } from 'lucide-react'
 import Sheet from './Sheet.jsx'
 import { timeOf, minutes } from './servicesFormat.js'
 
@@ -9,7 +9,8 @@ import { timeOf, minutes } from './servicesFormat.js'
 //   Services editors (plan.canEdit) get Edit, which turns the same sheet into
 //   a short form: title, length, person, notes. Save writes to Planning
 //   Center; the page then shows Undo (ServicesTab.jsx). Editors can also add
-//   an item below this one (the same form, empty) and delete this one, after
+//   an item below this one (the same form, empty) or a song (ServiceSongSheet.jsx)
+//   and delete this one, after
 //   a confirm, since Planning Center has no undo for a delete.
 //   A new item (item.isNew) opens straight in the form.
 // Times aren't typed: they follow the order and lengths, so the form says what
@@ -17,7 +18,7 @@ import { timeOf, minutes } from './servicesFormat.js'
 
 const fieldsOf = it => ({ title: it.title || '', length: it.length || 0, note: it.note || '', person: it.person || '' })
 
-export default function ItemSheet({ item, plan, canEdit, onClose, onSave, onSaved, onDelete, onDeleted, onAddBelow }) {
+export default function ItemSheet({ item, plan, canEdit, onClose, onSave, onSaved, onDelete, onDeleted, onAddBelow, onAddSongBelow }) {
   // Keep the last item while the sheet slides down.
   const [shown, setShown] = useState(item)
   useEffect(() => { if (item) setShown(item) }, [item])
@@ -174,6 +175,7 @@ export default function ItemSheet({ item, plan, canEdit, onClose, onSave, onSave
             ) : (
               <div className="item-actions">
                 <button className="item-action" onClick={() => onAddBelow(it)}><Plus size={17} strokeWidth={2.4} />Add item below</button>
+                {onAddSongBelow && <button className="item-action" onClick={() => onAddSongBelow(it)}><Music size={16} strokeWidth={2.4} />Add song below</button>}
                 <button className="item-action danger" onClick={() => { setError(''); setConfirmDelete(true) }}><Trash2 size={16} />Delete item</button>
               </div>
             )
