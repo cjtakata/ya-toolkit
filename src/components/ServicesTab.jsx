@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { ChevronLeft, ChevronRight, RefreshCw, CalendarX, Plus, MessageCircle } from 'lucide-react'
+import { ChevronLeft, ChevronRight, RefreshCw, CalendarX, Plus, MessageCircle, Music } from 'lucide-react'
 import usePullToSearch from './usePullToSearch.jsx'
 import useAutoRefresh from './useAutoRefresh.js'
 import UpdatedLine from './UpdatedLine.jsx'
@@ -9,6 +9,7 @@ import { trackStyle } from './useSwipeTabs.js'
 import { SERVICE_VIEWS } from './TabBar.jsx'
 import Avatar from './Avatar.jsx'
 import ItemSheet from './ServiceItemSheet.jsx'
+import SongSheet from './ServiceSongSheet.jsx'
 import useDragOrder from './useDragOrder.js'
 import SpotSheet from './ServiceSpotSheet.jsx'
 import MemberSheet from './ServiceMemberSheet.jsx'
@@ -21,7 +22,8 @@ import { weekdayOf, monthOf, dayOf, dateTitle, timeOf, shortTime, minutes, listO
 //   the list of upcoming (or the last 10 past) YA services, and a full page for one service with
 //   Order and Team tabs. Tapping an order item opens it in a sheet; Services
 //   editors can edit its details there (ServiceItemSheet.jsx), with Undo, add
-//   a new item below it or at the end of the order, delete it (after a
+//   a new item below it or at the end of the order, add a song from the
+//   Planning Center song library (ServiceSongSheet.jsx), delete it (after a
 //   confirm, since Planning Center can't bring it back), and move one by
 //   pressing and holding it, then dragging it (useDragOrder.js), with Undo. The page slides in over the list inside this tab.
 //   Its tabs (Order · Team · Comments) live in the bottom bar, with a Back
@@ -321,6 +323,7 @@ function ServicePage({ id, active, summary, view, onView, onBack, onOpenPerson, 
   // change (for Undo).
   const [itemId, setItemId] = useState(null)
   const [adding, setAdding] = useState(null)   // { afterId, afterTitle } while adding
+  const [addingSong, setAddingSong] = useState(null)   // { afterId } while the Add song sheet is up
   const [undo, setUndo] = useState(null)       // { kind, itemId, memberId, title, back, current, busy, error }
   const [spot, setSpot] = useState(null)       // the open spot being filled: { teamId, team, position, open }
   const [member, setMember] = useState(null)   // the person on the team whose request is open in a sheet
@@ -331,7 +334,7 @@ function ServicePage({ id, active, summary, view, onView, onBack, onOpenPerson, 
   // open spot sheet is up, or Undo is still on offer.
   useAutoRefresh({
     refresh: () => Promise.all([load(false, true), loadComments(true).catch(() => {})]), updatedAt: planAt,
-    paused: !active || !!itemId || !!adding || !!spot || !!member || !!needed || !!undo,
+    paused: !active || !!itemId || !!adding || !!addingSong || !!spot || !!member || !!needed || !!undo,
   })
   const items = plan ? plan.sections.flatMap(sec => sec.items) : []
   const openItem = adding
@@ -366,6 +369,12 @@ function ServicePage({ id, active, summary, view, onView, onBack, onOpenPerson, 
     ? send('POST', null, { fields: changes, afterId: it.afterId || null })
     : send('PATCH', it.id, { changes, before })
   const deleteItem = it => send('DELETE', it.id, { before: { title: it.title } })
+  const addSong = (song, afterId) => send('POST', null, { song, afterId: afterId || null })
+  // Undo removes the song just added.
+  const onSongAdded = (song, result) => {
+    const title = result?.title || song.title
+    showToast({ kind: 'add', itemId: result?.id, title, text: `Added ${title}` })
+  }
 
   const showToast = (t, ms = 8000) => {
     clearTimeout(undoTimer.current)
@@ -527,7 +536,8 @@ function ServicePage({ id, active, summary, view, onView, onBack, onOpenPerson, 
       <div className="svc-track" data-view-track style={trackStyle(Math.max(0, VIEW_KEYS.indexOf(view)))}>
         {pane('order', ptrOrder, planState || (
           <OrderView plan={plan} onOpenItem={setItemId} onReorder={reorder}
-            onAdd={() => { const last = items[items.length - 1]; setAdding({ afterId: last?.id || null, afterTitle: last?.title || '' }) }} />
+            onAdd={() => { const last = items[items.length - 1]; setAdding({ afterId: last?.id || null, afterTitle: last?.title || '' }) }}
+            onAddSong={() => setAddingSong({ afterId: null })} />
         ))}
         {pane('team', ptrTeam, planState || (
           <TeamView plan={plan} onOpenMember={setMember} currentUserId={currentUserId} onAddToSpot={setSpot}
@@ -546,7 +556,10 @@ function ServicePage({ id, active, summary, view, onView, onBack, onOpenPerson, 
         onClose={closeSheet} onSave={saveItem} onSaved={onSaved}
         onDelete={deleteItem} onDeleted={onDeleted}
         onAddBelow={it => { setItemId(null); setAdding({ afterId: it.id, afterTitle: it.title }) }}
+        onAddSongBelow={it => { setItemId(null); setAddingSong({ afterId: it.id }) }}
  />
+      <SongSheet open={addingSong} plan={plan} items={items} onClose={() => setAddingSong(null)}
+        onAdd={addSong} onAdded={onSongAdded} />
       <SpotSheet spot={spot} plan={plan} onClose={() => setSpot(null)} onScheduled={onScheduled} />
       <NeededSheet needed={needed} plan={plan} onClose={() => setNeeded(null)} onSave={saveNeeded}
         onFill={n => { setNeeded(null); setSpot({ teamId: n.teamId, team: n.team, position: n.position, open: n.quantity }) }} />
@@ -608,14 +621,17 @@ function AskCard({ ask, onAnswer }) {
   )
 }
 
-function OrderView({ plan, onOpenItem, onAdd, onReorder }) {
+function OrderView({ plan, onOpenItem, onAdd, onAddSong, onReorder }) {
   const editing = !!(plan.canEdit && plan.canViewOrder)
   const order = (plan.order || []).map(o => o.id)
   const canMove = editing && !!onReorder && (plan.order || []).filter(o => o.type !== 'header').length > 1
   const dragRef = useDragOrder({ enabled: canMove, order, onDrop: onReorder })
   const add = editing && <>
     {canMove && <p className="order-hint">Press and hold an item to drag it somewhere else.</p>}
-    <button className="order-add" onClick={onAdd}><Plus size={17} strokeWidth={2.4} />Add item</button>
+    <div className="order-adds">
+      <button className="order-add" onClick={onAddSong}><Music size={16} strokeWidth={2.4} />Add song</button>
+      <button className="order-add" onClick={onAdd}><Plus size={17} strokeWidth={2.4} />Add item</button>
+    </div>
   </>
   if (!plan.canViewOrder || !plan.sections.length) {
     return <>
