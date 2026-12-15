@@ -3,6 +3,7 @@
 //   upcomingServices(userId, 'upcoming' | 'past') → [{ id, startsAt, title, scheduled, confirmed, open, me }]
 //   serviceDetail(planId, userId) → { id, startsAt, endsAt, times, sections, team, needed, people }
 //   canEditServices(user) → may this person change a service order from the Toolkit
+//     (by their Planning Center level for the YA service type: see servicesLevel)
 //   updateItem(planId, itemId, changes, before) → saves one item's details
 //   addItem(planId, fields, afterId) → adds an item (below afterId, or at the end)
 //   deleteItem(planId, itemId, before) → removes one item
@@ -272,21 +273,104 @@ export async function serviceDetail(planId, userId, canEdit = false, canSchedule
 
 // ── Editing one item ───────────────────────────────────────────────
 // Who may edit: Toolkit admins, and leaders whose own Planning Center Services
-// permission is Editor or Administrator (the levels that can edit a service
-// order in Planning Center). Viewers never can. Writes go through the
-// Toolkit's own Planning Center connection.
+// permission for the YA service type is Editor or Administrator (the levels
+// that can edit a service order in Planning Center). Viewers never can. Writes
+// go through the Toolkit's own Planning Center connection.
+//
+// Planning Center sets a person's level in three places: org-wide ("People and
+// Plans", the person's `permissions`), on a folder, and on one service type.
+// A folder or service type set to "Same as parent" has no level of its own and
+// takes its parent's. So the level that counts for YA services is the most
+// specific one set: the YA service type's, else its nearest folder's going up,
+// else the org-wide level. (That can also be lower than the org-wide level, as
+// in Planning Center.)
 const EDIT_MS = 5 * 60_000
+const FOLDER_MS = 60 * 60_000
+const LEVELS = ['scheduled viewer', 'viewer', 'scheduler', 'editor', 'administrator']
+const level = v => {
+  const l = String(v ?? '').trim().toLowerCase().replace(/_/g, ' ')
+  return LEVELS.includes(l) ? l : ''
+}
+const idOf = (...vs) => { const v = vs.find(x => x !== null && x !== undefined && x !== ''); return v === undefined ? '' : String(v) }
+const parentOf = d => idOf(d?.relationships?.parent?.data?.id, d?.attributes?.parent_id)
+
+// The YA service type's folders, nearest first (e.g. Venture YA, then any
+// folder above it). Cached an hour; a failed lookup isn't cached.
+let _folders = null   // { at, ids }
+async function typeFolders() {
+  if (_folders && Date.now() - _folders.at < FOLDER_MS) return _folders.ids
+  try {
+    const ids = []
+    const type = await pcoFetch(`${base()}?include=path`)
+    let parent = parentOf(type.data)
+    while (parent && !ids.includes(parent) && ids.length < 10) {
+      ids.push(parent)
+      parent = parentOf((await pcoFetch(`/services/v2/folders/${parent}`)).data)
+    }
+    // If Planning Center doesn't give the parent folder, go by the service
+    // type's path ("Venture YA" › "Venture YA Services"): each folder named
+    // there, nearest first, when exactly one folder has that name.
+    const path = (type.included || []).find(i => i.type === 'ServiceTypePath')?.attributes?.path || []
+    if (!ids.length && path.length > 1) {
+      const { data: all } = await pcoFetchAll('/services/v2/folders?per_page=100')
+      for (const name of path.slice(0, -1).reverse()) {
+        const same = all.filter(f => String(f.attributes?.name || '').trim() === String(name).trim())
+        if (same.length === 1) ids.push(String(same[0].id))
+      }
+    }
+    _folders = { at: Date.now(), ids }
+    return ids
+  } catch (err) {
+    console.error('services: service type folders unavailable:', err.message)
+    return []
+  }
+}
+
+// The levels set on one person for a folder or a service type.
+async function specificLevels(id) {
+  try {
+    const { data } = await pcoFetchAll(`/services/v2/people/${id}/service_permissions?per_page=100`)
+    return data.map(p => ({
+      level:    level(p.attributes?.level),
+      typeId:   idOf(p.attributes?.service_type_id, p.relationships?.service_type?.data?.id),
+      folderId: idOf(p.attributes?.service_folder_id, p.relationships?.service_folder?.data?.id, p.relationships?.folder?.data?.id),
+    })).filter(p => p.level)
+  } catch (err) {
+    console.error('services: service permissions unavailable for', id, err.message)
+    return []
+  }
+}
+
+// The org-wide level, the one on the person themselves.
+async function orgLevel(id) {
+  try {
+    const { data } = await pcoFetch(`/services/v2/people/${id}`)
+    return level(data?.attributes?.permissions)
+  } catch { return '' }   // not in Services, or Planning Center didn't answer
+}
+
+export function effectiveLevel(org, specific, typeId, folders) {
+  const onType = specific.find(p => p.typeId === String(typeId))
+  if (onType) return { level: onType.level, from: 'service type' }
+  for (const f of folders) {
+    const onFolder = specific.find(p => p.folderId === f)
+    if (onFolder) return { level: onFolder.level, from: `folder ${f}` }
+  }
+  return { level: org, from: 'org-wide' }
+}
+
 const _permissions = new Map()   // pcoId → { at, level }
+export function forgetServicesLevels() { _permissions.clear(); _folders = null }   // tests
 async function servicesLevel(id) {
   const hit = _permissions.get(id)
   if (hit && Date.now() - hit.at < EDIT_MS) return hit.level
-  let level = ''
-  try {
-    const { data } = await pcoFetch(`/services/v2/people/${id}`)
-    level = String(data?.attributes?.permissions || '').trim().toLowerCase()
-  } catch { level = '' }   // not in Services, or Planning Center didn't answer
-  _permissions.set(id, { at: Date.now(), level })
-  return level
+  const [org, specific, folders] = await Promise.all([orgLevel(id), specificLevels(id), typeFolders()])
+  const { level: lvl, from } = effectiveLevel(org, specific, TYPE(), folders)
+  if (from !== 'org-wide' && lvl !== org) {
+    console.log(`services: person ${id} is ${lvl || 'none'} on YA services (from ${from}; org-wide ${org || 'none'})`)
+  }
+  _permissions.set(id, { at: Date.now(), level: lvl })
+  return lvl
 }
 export async function canEditServices(user, admin = false) {
   if (!user || user.role === 'viewer') return false
@@ -294,8 +378,8 @@ export async function canEditServices(user, admin = false) {
   return /^(editor|administrator)$/.test(await servicesLevel(String(user.id)))
 }
 // Who may put people on a team: Toolkit admins, and leaders who are
-// Schedulers (or higher) in Planning Center Services, the level that can
-// schedule people there.
+// Schedulers (or higher) for the YA service type in Planning Center Services,
+// the level that can schedule people there (same rules as above).
 export async function canScheduleServices(user, admin = false) {
   if (!user || user.role === 'viewer') return false
   if (admin) return true
