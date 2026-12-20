@@ -67,7 +67,8 @@ export default memo(function PeopleList({
     setList(crew); setCardF(cf); setStatus(preset.status || 'all'); setGender('all'); setSeen('all'); setSearch('')
   }, [preset]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Archived people stay out of sight unless the YA Status filter asks for them
+  // Archived people stay out of the list unless the YA Status filter asks for
+  // them, but a name typed in search finds them too (listed after current people)
   const isArchived = p => p.status === MINISTRY.statuses.archived
   const current = useMemo(() => people.filter(p => !isArchived(p)), [people])
   const counts = useMemo(() => {
@@ -82,21 +83,24 @@ export default memo(function PeopleList({
 
   const visible = useMemo(() => {
     const today = todayThere()
+    const searching = search.trim() !== ''
     let rows = people.filter(p => {
       if (list !== 'all' && p.list !== list) return false
       if (gender !== 'all' && (p.gender || '').toLowerCase() !== gender) return false
       const c = cardsByPerson[p.id]
       if (cardF === 'any' && !c) return false
       if (['waiting', 'claimed', 'contacted'].includes(cardF) && c?.state !== cardF) return false
-      if (status === 'all' && isArchived(p)) return false
+      if (status === 'all' && isArchived(p) && !searching) return false
       if (status !== 'all' && p.status !== status) return false
       if (!seenWithin(p, seen, today)) return false
-      if (search && !p.name.toLowerCase().includes(search.toLowerCase())) return false
+      if (searching && !p.name.toLowerCase().includes(search.trim().toLowerCase())) return false
       return true
     })
     if (sort === 'name')     rows = [...rows].sort((a, b) => a.name.localeCompare(b.name))
     if (sort === 'card') rows = [...rows].sort((a, b) =>
       (cardsByPerson[b.id]?.submittedAt || '').localeCompare(cardsByPerson[a.id]?.submittedAt || '') || a.name.localeCompare(b.name))
+    // a search that turns up archived people lists them after everyone current
+    if (searching && status === 'all') rows = [...rows].sort((a, b) => isArchived(a) - isArchived(b))
     return rows
   }, [people, list, gender, cardF, status, seen, search, sort, cardsByPerson])
 

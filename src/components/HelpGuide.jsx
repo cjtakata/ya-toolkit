@@ -115,7 +115,7 @@ const STATUS_ROWS = [
   ['Active', 'Coming around and getting connected'],
   ['Serving', 'On a YA team'],
   ['Leader', 'A YA leader: can sign in to this app (admins set this)'],
-  ['Archived', "Moved on or no longer connected. Hidden from lists, but nothing's deleted"],
+  ['Archived', "Moved on or no longer connected. Hidden from lists, but search still finds them and nothing's deleted"],
 ]
 
 export default function HelpGuide({ isAdmin = false }) {
@@ -214,7 +214,7 @@ export default function HelpGuide({ isAdmin = false }) {
           <li><b>Put it on your home screen:</b> in Safari, tap <Share size={13} /> Share, then <b>Add to Home Screen</b>. It opens like an app and stays signed in for 30 days.</li>
           <li><b>Profile</b> (the last tab at the bottom): add a photo and nickname, pick your crew (Home and People focus on it), and edit the text message you send guests.</li>
           <li><b>Services tab:</b> YA services from Planning Center, upcoming or past. Tap one to see its order of service and who's serving; tap a name to open their profile. It's read-only: scheduling still happens in Planning Center.</li>
-          <li><b>People tab:</b> the full YA list, with search and filters. Archived people are hidden unless you filter for them. “Last checked in” shows who came in the last 30 days, 2 months or 3 months.</li>
+          <li><b>People tab:</b> the full YA list, with search and filters. Archived people are hidden from the list unless you filter for them, but searching a name finds them too (shown after current people). “Last checked in” shows who came in the last 30 days, 2 months or 3 months.</li>
           <li><b>Copy Link</b> on a guest's page gives you a link to send another leader.</li>
           <li><b>What gets saved when you text?</b> Only that you texted and when. Your message itself stays on your phone.</li>
           <li><b>Pull down</b> on Home, People or Services to search for someone. The app refreshes by itself when you open it, switch tabs, and every minute or so; tap <b>Updated</b> at the top of a page to refresh right away. <b>Swipe</b> left or right to move between Home, People, Services and Profile. On a service, <b>swipe</b> left or right to move between Order, Team and Comments; swipe right on Order, or from the left edge, to go back to the list. If you can edit a service's order, <b>press and hold</b> an item, then drag it to move it.</li>
