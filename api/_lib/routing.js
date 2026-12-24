@@ -2,6 +2,8 @@
 // leaders. Ported from the Zapier "YA New Guest Routing" workflow.
 //
 // For each new card:
+//   0. Gender and birthday: a blank on their profile is filled from their
+//      newest connection card (api/_lib/cardAnswers.js); nothing is overwritten.
 //   1. Crew: the one on their profile wins; otherwise from their age
 //      (ministry.config.js crewByAge). Saved to Planning Center if blank.
 //   2. Only if the card is still Waiting for Claim and it's the guest's only
@@ -18,6 +20,7 @@
 // With texting off (ministry.config.js) the Zapier workflow is off too, so the
 // app always sets the crew, sends no texts and logs them as "off".
 import { pcoFetch, getFieldOptions, setDatum, FIELD } from './pco.js'
+import { fillProfileFromCard } from './cardAnswers.js'
 import { crewToList } from './person.js'
 import { adminIds } from './auth.js'
 import { WORKFLOW_ID, STEP_WAITING } from './cards.js'
@@ -96,14 +99,20 @@ export async function routeNewCard({ cardId, personId, workflowId }) {
   const otherOpen = (allRes.data || []).filter(x => String(x.id) !== String(cardId)
     && String(x.relationships?.workflow?.data?.id) === WORKFLOW_ID && !x.attributes?.completed_at && !x.attributes?.removed_at)
 
-  const a = personRes.data?.attributes || {}
+  const a0 = personRes.data?.attributes || {}
+  // A returning guest's card may not have reached their profile (Planning
+  // Center holds it as unverified): fill a blank gender / birthday from it.
+  const fromCard = await fillProfileFromCard(String(personId), a0)
+    .catch(err => { console.error('card answers → profile failed:', err.message); return null })
+  const a = fromCard ? { ...a0, gender: fromCard.gender, birthdate: fromCard.birthdate } : a0
   const guest = [a.first_name, a.last_name].filter(Boolean).join(' ') || 'A new guest'
   const age = ageOn(a.birthdate, todayThere())
   const existing = crewToList(crewDatum.data?.[0]?.attributes?.value)
   const existingCrew = existing === 'unassigned' ? null : existing
   const crew = existingCrew || crewForAge(age)
   const gender = sexOf(a.gender)
-  const base = { cardId: String(cardId), guest, age, crew, gender, crewFrom: existingCrew ? 'profile' : crew ? 'age' : 'none', mode }
+  const base = { cardId: String(cardId), guest, age, crew, gender, crewFrom: existingCrew ? 'profile' : crew ? 'age' : 'none', mode,
+    ...(fromCard?.filled?.length ? { profileFilled: fromCard.filled } : {}) }
 
   // Save the crew from their age (Zapier does it otherwise, until it's off).
   let crewSet = false

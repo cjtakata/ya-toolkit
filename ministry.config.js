@@ -32,6 +32,15 @@ export const MINISTRY = {
       stepWaiting:  '2247268',  // Waiting for Claim
       stepReachOut: '2247270',  // Reach Out
     },
+    // The Planning Center connection card form. When a returning guest fills it
+    // out, Planning Center may hold the answers as "unverified" and leave their
+    // profile as it was; new-guest routing copies gender and birthday from it
+    // onto the profile where the profile has none (api/_lib/cardAnswers.js).
+    connectionCard: {
+      formId:    '968464',
+      gender:    '7614027',    // form field: Gender
+      birthdate: '11016246',   // form field: Birthdate
+    },
     noteCategory: 'Young Adults',   // notes are written under this category
     // The Services tab (read-only): upcoming plans of this service type.
     services: {

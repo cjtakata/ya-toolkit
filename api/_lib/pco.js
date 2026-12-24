@@ -3,7 +3,8 @@ const PCO_BASE = 'https://api.planningcenteronline.com'
 
 import { MINISTRY } from '../../ministry.config.js'
 
-// Custom fields the app reads (writes are only ever allowed to these).
+// Custom fields the app reads (writes are only ever allowed to these, plus a
+// guest's blank gender / birthday, filled from their card: cardAnswers.js).
 // Ids live in ministry.config.js.
 export const FIELD = MINISTRY.pco.fields
 
